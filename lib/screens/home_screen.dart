@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'scan_options_sheet.dart';
+
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -18,6 +20,20 @@ class HomeScreen extends StatelessWidget {
       );
   }
 
+  Future<void> _openScanOptions(BuildContext context) async {
+    final source = await showScanOptionsSheet(context);
+
+    if (!context.mounted || source == null) {
+      return;
+    }
+
+    if (source == ScanSource.camera) {
+      _showComingSoon(context, 'Camera Scanner');
+    } else {
+      _showComingSoon(context, 'Gallery Scanner');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -26,6 +42,7 @@ class HomeScreen extends StatelessWidget {
     final backgroundTop = isDark
         ? const Color(0xFF020617)
         : const Color(0xFFF9FCFF);
+
     final backgroundBottom = isDark
         ? const Color(0xFF061C47)
         : const Color(0xFFEAF5FF);
@@ -33,6 +50,7 @@ class HomeScreen extends StatelessWidget {
     final primaryText = isDark
         ? const Color(0xFFF7FAFF)
         : const Color(0xFF08204A);
+
     final secondaryText = isDark
         ? const Color(0xFFB7C8E8)
         : const Color(0xFF55708F);
@@ -40,6 +58,7 @@ class HomeScreen extends StatelessWidget {
     final buttonBackground = isDark
         ? const Color(0xFF0B2856)
         : const Color(0xFFFFFFFF);
+
     final borderColor = isDark
         ? const Color(0xFF1D4A88)
         : const Color(0xFFD8E8FA);
@@ -47,6 +66,7 @@ class HomeScreen extends StatelessWidget {
     final navBackground = isDark
         ? const Color(0xFF07152F)
         : const Color(0xFFFFFFFF);
+
     final navIndicator = isDark
         ? const Color(0xFF123B78)
         : const Color(0xFFDCEEFF);
@@ -75,7 +95,9 @@ class HomeScreen extends StatelessWidget {
         cardBorder: isDark ? const Color(0xFF194E91) : const Color(0xFFD2E7FF),
         primaryText: primaryText,
         secondaryText: secondaryText,
-        onTap: () => _showComingSoon(context, 'Scan Text'),
+        onTap: () {
+          _openScanOptions(context);
+        },
       ),
       _ActionCard(
         title: 'Type & Translate',
@@ -90,7 +112,9 @@ class HomeScreen extends StatelessWidget {
         cardBorder: isDark ? const Color(0xFF126064) : const Color(0xFFCDEDEA),
         primaryText: primaryText,
         secondaryText: secondaryText,
-        onTap: () => _showComingSoon(context, 'Type & Translate'),
+        onTap: () {
+          _showComingSoon(context, 'Type & Translate');
+        },
       ),
     ];
 
@@ -126,7 +150,9 @@ class HomeScreen extends StatelessWidget {
                             borderColor: borderColor,
                             iconColor: primaryText,
                             tooltip: 'Menu',
-                            onPressed: () => _showComingSoon(context, 'Menu'),
+                            onPressed: () {
+                              _showComingSoon(context, 'Menu');
+                            },
                           ),
                           Expanded(
                             child: Text(
@@ -145,8 +171,9 @@ class HomeScreen extends StatelessWidget {
                             borderColor: borderColor,
                             iconColor: primaryText,
                             tooltip: 'Settings',
-                            onPressed: () =>
-                                _showComingSoon(context, 'Settings'),
+                            onPressed: () {
+                              _showComingSoon(context, 'Settings');
+                            },
                           ),
                         ],
                       ),
