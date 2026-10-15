@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:text_translator_and_scanner/main.dart';
 
 void main() {
-  testWidgets('Splash screen opens the Home screen', (tester) async {
+  testWidgets('Home screen opens Scan Text options', (tester) async {
     await tester.pumpWidget(const TextTranslatorScannerApp());
 
     expect(find.text('Text Translator\nand Scanner'), findsOneWidget);
@@ -12,8 +12,14 @@ void main() {
 
     expect(find.text('Choose an action'), findsOneWidget);
 
-    expect(find.text('Scan Text'), findsOneWidget);
+    await tester.ensureVisible(find.text('Scan Text'));
+    await tester.pumpAndSettle();
 
-    expect(find.text('Type & Translate'), findsOneWidget);
+    await tester.tap(find.text('Scan Text'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('From Camera'), findsOneWidget);
+    expect(find.text('From Gallery'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
   });
 }
