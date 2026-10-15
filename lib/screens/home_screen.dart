@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'camera_scanner_screen.dart';
 import 'scan_options_sheet.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -28,10 +29,18 @@ class HomeScreen extends StatelessWidget {
     }
 
     if (source == ScanSource.camera) {
-      _showComingSoon(context, 'Camera Scanner');
-    } else {
-      _showComingSoon(context, 'Gallery Scanner');
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (context) {
+            return const CameraScannerScreen();
+          },
+        ),
+      );
+
+      return;
     }
+
+    _showComingSoon(context, 'Gallery Scanner');
   }
 
   @override
