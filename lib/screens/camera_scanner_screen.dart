@@ -1,6 +1,9 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+
+import 'scanned_text_result_screen.dart';
 
 class CameraScannerScreen extends StatefulWidget {
   const CameraScannerScreen({super.key});
@@ -12,6 +15,8 @@ class CameraScannerScreen extends StatefulWidget {
 class _CameraScannerScreenState extends State<CameraScannerScreen>
     with WidgetsBindingObserver {
   final List<CameraDescription> _cameras = [];
+
+  late final TextRecognizer _textRecognizer;
 
   CameraController? _cameraController;
   CameraDescription? _activeCamera;
@@ -31,6 +36,9 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
   @override
   void initState() {
     super.initState();
+
+    _textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
+
     WidgetsBinding.instance.addObserver(this);
     _loadCameras();
   }
@@ -214,17 +222,38 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
     });
 
     try {
-      await controller.takePicture();
+      final capturedImage = await controller.takePicture();
+
+      final inputImage = InputImage.fromFilePath(capturedImage.path);
+
+      final recognizedText = await _textRecognizer.processImage(inputImage);
 
       if (!mounted) {
         return;
       }
 
-      _showMessage('Image captured. Text recognition will be added next.');
+      setState(() {
+        _isCapturing = false;
+      });
+
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (context) {
+            return ScannedTextResultScreen(
+              imagePath: capturedImage.path,
+              recognizedText: recognizedText.text,
+            );
+          },
+        ),
+      );
     } on CameraException {
       _showMessage('Could not capture the image. Please try again.');
+    } catch (_) {
+      _showMessage(
+        'Text recognition failed. Capture a clear image and try again.',
+      );
     } finally {
-      if (mounted) {
+      if (mounted && _isCapturing) {
         setState(() {
           _isCapturing = false;
         });
@@ -289,6 +318,7 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cameraController?.dispose();
+    _textRecognizer.close();
     super.dispose();
   }
 
@@ -435,7 +465,9 @@ class _ScanGuide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final availableWidth = MediaQuery.of(context).size.width * 0.82;
+
     final frameWidth = availableWidth > 360 ? 360.0 : availableWidth;
+
     final frameHeight = frameWidth * 0.66;
 
     return IgnorePointer(
