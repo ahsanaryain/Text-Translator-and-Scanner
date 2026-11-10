@@ -1,24 +1,113 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'camera_scanner_screen.dart';
 import 'scan_options_sheet.dart';
+import 'scanned_text_result_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
-  void _showComingSoon(BuildContext context, String feature) {
+  void _showMessage(BuildContext context, String message) {
     final messenger = ScaffoldMessenger.of(context);
 
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('$feature screen will be added next.'),
+          content: Text(message),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
         ),
       );
+  }
+
+  void _showComingSoon(BuildContext context, String feature) {
+    _showMessage(context, '$feature screen will be added next.');
+  }
+
+  Future<void> _openGalleryScanner(BuildContext context) async {
+    try {
+      final selectedImage = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 100,
+      );
+
+      if (!context.mounted || selectedImage == null) {
+        return;
+      }
+
+      final messenger = ScaffoldMessenger.of(context);
+
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            duration: Duration(minutes: 2),
+            behavior: SnackBarBehavior.floating,
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    color: Colors.white,
+                    strokeWidth: 2.2,
+                  ),
+                ),
+                SizedBox(width: 12),
+                Expanded(child: Text('Recognizing text from image...')),
+              ],
+            ),
+          ),
+        );
+
+      final textRecognizer = TextRecognizer(
+        script: TextRecognitionScript.latin,
+      );
+
+      late final RecognizedText recognizedText;
+
+      try {
+        final inputImage = InputImage.fromFilePath(selectedImage.path);
+        recognizedText = await textRecognizer.processImage(inputImage);
+      } finally {
+        await textRecognizer.close();
+      }
+
+      if (!context.mounted) {
+        return;
+      }
+
+      messenger.hideCurrentSnackBar();
+
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (context) {
+            return ScannedTextResultScreen(
+              imagePath: selectedImage.path,
+              recognizedText: recognizedText.text,
+            );
+          },
+        ),
+      );
+    } on PlatformException {
+      if (!context.mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      _showMessage(context, 'Gallery could not be opened. Please try again.');
+    } catch (_) {
+      if (!context.mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      _showMessage(context, 'Text could not be recognized from this image.');
+    }
   }
 
   Future<void> _openScanOptions(BuildContext context) async {
@@ -40,7 +129,7 @@ class HomeScreen extends StatelessWidget {
       return;
     }
 
-    _showComingSoon(context, 'Gallery Scanner');
+    await _openGalleryScanner(context);
   }
 
   @override
