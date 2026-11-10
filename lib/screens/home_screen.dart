@@ -3,10 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../widgets/app_navigation.dart';
 import 'camera_scanner_screen.dart';
 import 'scan_options_sheet.dart';
 import 'scanned_text_result_screen.dart';
-import 'type_translate_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -23,10 +23,6 @@ class HomeScreen extends StatelessWidget {
           duration: const Duration(seconds: 2),
         ),
       );
-  }
-
-  void _showComingSoon(BuildContext context, String feature) {
-    _showMessage(context, '$feature screen will be added next.');
   }
 
   Future<void> _openGalleryScanner(BuildContext context) async {
@@ -166,10 +162,6 @@ class HomeScreen extends StatelessWidget {
         ? const Color(0xFF07152F)
         : const Color(0xFFFFFFFF);
 
-    final navIndicator = isDark
-        ? const Color(0xFF123B78)
-        : const Color(0xFFDCEEFF);
-
     final overlayStyle = SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
@@ -212,13 +204,7 @@ class HomeScreen extends StatelessWidget {
         primaryText: primaryText,
         secondaryText: secondaryText,
         onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (context) {
-                return const TypeTranslateScreen();
-              },
-            ),
-          );
+          Navigator.of(context).pushNamed(AppRouteNames.typeTranslate);
         },
       ),
     ];
@@ -227,6 +213,9 @@ class HomeScreen extends StatelessWidget {
       value: overlayStyle,
       child: Scaffold(
         backgroundColor: backgroundBottom,
+        drawer: const AppNavigationDrawer(
+          currentDestination: AppDestination.home,
+        ),
         body: Container(
           width: double.infinity,
           height: double.infinity,
@@ -249,14 +238,18 @@ class HomeScreen extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          _RoundIconButton(
-                            icon: Icons.menu_rounded,
-                            backgroundColor: buttonBackground,
-                            borderColor: borderColor,
-                            iconColor: primaryText,
-                            tooltip: 'Menu',
-                            onPressed: () {
-                              _showComingSoon(context, 'Menu');
+                          Builder(
+                            builder: (context) {
+                              return _RoundIconButton(
+                                icon: Icons.menu_rounded,
+                                backgroundColor: buttonBackground,
+                                borderColor: borderColor,
+                                iconColor: primaryText,
+                                tooltip: 'Menu',
+                                onPressed: () {
+                                  Scaffold.of(context).openDrawer();
+                                },
+                              );
                             },
                           ),
                           Expanded(
@@ -277,7 +270,8 @@ class HomeScreen extends StatelessWidget {
                             iconColor: primaryText,
                             tooltip: 'Settings',
                             onPressed: () {
-                              _showComingSoon(context, 'Settings');
+                              Navigator.of(context)
+                                  .pushNamed(AppRouteNames.settings);
                             },
                           ),
                         ],
@@ -392,35 +386,8 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         ),
-        bottomNavigationBar: NavigationBar(
-          height: 72,
-          selectedIndex: 0,
-          backgroundColor: navBackground,
-          indicatorColor: navIndicator,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          onDestinationSelected: (index) {
-            if (index == 1) {
-              _showComingSoon(context, 'History');
-            } else if (index == 2) {
-              _showComingSoon(context, 'Settings');
-            }
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history_rounded),
-              label: 'History',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings_rounded),
-              label: 'Settings',
-            ),
-          ],
+        bottomNavigationBar: const AppBottomNavigationBar(
+          currentDestination: AppDestination.home,
         ),
       ),
     );
