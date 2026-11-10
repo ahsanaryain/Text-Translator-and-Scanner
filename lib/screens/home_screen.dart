@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'camera_scanner_screen.dart';
 import 'scan_options_sheet.dart';
 import 'scanned_text_result_screen.dart';
+import 'type_translate_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -211,7 +212,13 @@ class HomeScreen extends StatelessWidget {
         primaryText: primaryText,
         secondaryText: secondaryText,
         onTap: () {
-          _showComingSoon(context, 'Type & Translate');
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (context) {
+                return const TypeTranslateScreen();
+              },
+            ),
+          );
         },
       ),
     ];
