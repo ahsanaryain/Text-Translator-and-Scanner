@@ -2,8 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'screens/about_app_screen.dart';
+import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
+import 'screens/type_translate_screen.dart';
+import 'widgets/app_navigation.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,6 +40,20 @@ class TextTranslatorScannerApp extends StatelessWidget {
           brightness: Brightness.dark,
         ),
       ),
+      routes: {
+        AppRouteNames.history: (context) {
+          return const HistoryScreen();
+        },
+        AppRouteNames.settings: (context) {
+          return const SettingsScreen();
+        },
+        AppRouteNames.about: (context) {
+          return const AboutAppScreen();
+        },
+        AppRouteNames.typeTranslate: (context) {
+          return const TypeTranslateScreen();
+        },
+      },
       home: const AppFlow(),
     );
   }
