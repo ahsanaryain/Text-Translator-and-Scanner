@@ -83,3 +83,10 @@ ios/Runner/GoogleService-Info.plist
 *.p12
 *.pfx
 *.key
+
+
+# Per-student Firebase configuration - keep local
+lib/firebase_options.dart
+firebase.json
+.firebaserc
+android/app/google-services.json

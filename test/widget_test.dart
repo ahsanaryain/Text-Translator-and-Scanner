@@ -2,10 +2,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:text_translator_and_scanner/main.dart';
 
 void main() {
-  testWidgets('Home screen opens Scan Text options', (tester) async {
-    await tester.pumpWidget(const TextTranslatorScannerApp());
+  testWidgets('Firebase setup and Scan Text options work', (tester) async {
+    await tester.pumpWidget(
+      const TextTranslatorScannerApp(
+        projectId: 'test-firebase-project',
+      ),
+    );
 
-    expect(find.text('Text Translator\nand Scanner'), findsOneWidget);
+    expect(
+      find.text('Firebase Initialized Successfully'),
+      findsOneWidget,
+    );
+    expect(find.text('test-firebase-project'), findsOneWidget);
+
+    await tester.tap(find.text('Open Application'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      find.text('Text Translator\nand Scanner'),
+      findsOneWidget,
+    );
 
     await tester.pump(const Duration(milliseconds: 2700));
     await tester.pumpAndSettle();
