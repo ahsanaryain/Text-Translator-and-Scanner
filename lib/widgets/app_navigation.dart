@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../services/auth_service.dart';
+import 'auth_scope.dart';
+
 class AppRouteNames {
   AppRouteNames._();
 
@@ -64,6 +67,64 @@ class AppNavigationDrawer extends StatelessWidget {
     navigator.pop();
 
     _goToDestination(navigator, currentDestination, destination);
+  }
+
+  Future<void> _logout(BuildContext context) async {
+    final authService = AuthScope.of(context);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          icon: const Icon(Icons.logout_rounded),
+          title: const Text('Log out?'),
+          content: const Text(
+            'Your Firebase session will end and the Login screen will open.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop(false);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop(true);
+              },
+              child: const Text('Log Out'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!context.mounted || shouldLogout != true) {
+      return;
+    }
+
+    navigator.pop();
+
+    try {
+      await authService.signOut();
+      navigator.popUntil((route) => route.isFirst);
+    } on AuthFailure catch (error) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(error.message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Logout failed. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override
@@ -220,6 +281,22 @@ class AppNavigationDrawer extends StatelessWidget {
                     secondaryText: secondaryText,
                     onTap: () {
                       _selectDestination(context, AppDestination.about);
+                    },
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Divider(color: borderColor),
+                  ),
+                  _DrawerDestinationTile(
+                    icon: Icons.logout_rounded,
+                    selectedIcon: Icons.logout_rounded,
+                    label: 'Log Out',
+                    isSelected: false,
+                    selectedColor: selectedColor,
+                    primaryText: const Color(0xFFD92D20),
+                    secondaryText: const Color(0xFFD92D20),
+                    onTap: () {
+                      _logout(context);
                     },
                   ),
                 ],

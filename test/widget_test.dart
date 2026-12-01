@@ -1,37 +1,37 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:text_translator_and_scanner/main.dart';
+import 'package:text_translator_and_scanner/models/app_user.dart';
+import 'package:text_translator_and_scanner/services/auth_service.dart';
 
 void main() {
-  testWidgets('Firebase setup and Scan Text options work', (tester) async {
-    await tester.pumpWidget(
-      const TextTranslatorScannerApp(
-        projectId: 'test-firebase-project',
+  testWidgets('authenticated user reaches Home and opens Scan Text options', (
+    tester,
+  ) async {
+    final authService = FakeAuthService(
+      initialUser: const AppUser(
+        uid: 'user-1',
+        email: 'ahsan@example.com',
+        displayName: 'Muhammad Ahsan Iqbal',
       ),
     );
+    addTearDown(authService.dispose);
 
-    expect(
-      find.text('Firebase Initialized Successfully'),
-      findsOneWidget,
-    );
-    expect(find.text('test-firebase-project'), findsOneWidget);
+    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
 
-    await tester.tap(find.text('Open Application'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    expect(
-      find.text('Text Translator\nand Scanner'),
-      findsOneWidget,
-    );
+    expect(find.text('Text Translator\nand Scanner'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 2700));
     await tester.pumpAndSettle();
 
+    expect(find.text('Muhammad Ahsan Iqbal'), findsOneWidget);
+    expect(find.text('ahsan@example.com'), findsOneWidget);
     expect(find.text('Choose an action'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Scan Text'));
     await tester.pumpAndSettle();
-
     await tester.tap(find.text('Scan Text'));
     await tester.pumpAndSettle();
 
@@ -39,4 +39,236 @@ void main() {
     expect(find.text('From Gallery'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
   });
+
+  testWidgets('signed-out user sees Login then all Signup fields', (
+    tester,
+  ) async {
+    final authService = FakeAuthService();
+    addTearDown(authService.dispose);
+
+    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
+    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Forgot Password?'), findsOneWidget);
+
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Create your account'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Full Name'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Email'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Password'), findsOneWidget);
+    expect(
+      find.widgetWithText(TextFormField, 'Confirm Password'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('valid Signup sends full name to auth service and opens Home', (
+    tester,
+  ) async {
+    final authService = FakeAuthService();
+    addTearDown(authService.dispose);
+
+    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
+    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Student User');
+    await tester.enterText(fields.at(1), 'student@example.com');
+    await tester.enterText(fields.at(2), 'secret123');
+    await tester.enterText(fields.at(3), 'secret123');
+    final signupButton = find.byKey(const ValueKey('signup-submit-button'));
+    await tester.ensureVisible(signupButton);
+    await tester.pumpAndSettle();
+    await tester.tap(signupButton);
+    await tester.pumpAndSettle();
+
+    expect(authService.lastSignUpName, 'Student User');
+    expect(authService.lastSignUpEmail, 'student@example.com');
+    expect(find.text('Student User'), findsOneWidget);
+    expect(find.text('Choose an action'), findsOneWidget);
+  });
+
+  testWidgets('Login disables submit button while Firebase request runs', (
+    tester,
+  ) async {
+    final authService = FakeAuthService();
+    final signInCompleter = Completer<void>();
+    authService.signInCompleter = signInCompleter;
+    addTearDown(authService.dispose);
+
+    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
+    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'student@example.com');
+    await tester.enterText(fields.at(1), 'secret123');
+    await tester.tap(find.byKey(const ValueKey('login-submit-button')));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('login-progress')), findsOneWidget);
+    final disabledButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('login-submit-button')),
+    );
+    expect(disabledButton.onPressed, isNull);
+
+    signInCompleter.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Choose an action'), findsOneWidget);
+  });
+
+  testWidgets('Login displays a clear wrong-credential message', (
+    tester,
+  ) async {
+    final authService = FakeAuthService()
+      ..signInFailure = const AuthFailure(
+        'The email or password is incorrect.',
+      );
+    addTearDown(authService.dispose);
+
+    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
+    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'student@example.com');
+    await tester.enterText(fields.at(1), 'wrong-password');
+    await tester.tap(find.byKey(const ValueKey('login-submit-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('The email or password is incorrect.'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
+
+  testWidgets('Logout ends the fake session and returns to Login', (
+    tester,
+  ) async {
+    final authService = FakeAuthService(
+      initialUser: const AppUser(
+        uid: 'user-1',
+        email: 'student@example.com',
+        displayName: 'Student User',
+      ),
+    );
+    addTearDown(authService.dispose);
+
+    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
+    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+
+    final logoutButton = find.byKey(const ValueKey('home-logout-button'));
+    await tester.ensureVisible(logoutButton);
+    await tester.pumpAndSettle();
+    await tester.tap(logoutButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Log Out'));
+    await tester.pumpAndSettle();
+
+    expect(authService.signOutCallCount, 1);
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
+
+  testWidgets('Forgot Password sends reset email and confirms success', (
+    tester,
+  ) async {
+    final authService = FakeAuthService();
+    addTearDown(authService.dispose);
+
+    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
+    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Forgot Password?'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField), 'student@example.com');
+    await tester.tap(find.byKey(const ValueKey('reset-password-button')));
+    await tester.pumpAndSettle();
+
+    expect(authService.lastResetEmail, 'student@example.com');
+    expect(
+      find.textContaining('A password reset link was sent'),
+      findsOneWidget,
+    );
+  });
+}
+
+class FakeAuthService implements AuthService {
+  FakeAuthService({AppUser? initialUser}) : _currentUser = initialUser;
+
+  final StreamController<AppUser?> _controller =
+      StreamController<AppUser?>.broadcast();
+
+  AppUser? _currentUser;
+  Completer<void>? signInCompleter;
+  AuthFailure? signInFailure;
+  String? lastResetEmail;
+  String? lastSignUpName;
+  String? lastSignUpEmail;
+  int signOutCallCount = 0;
+
+  @override
+  AppUser? get currentUser => _currentUser;
+
+  @override
+  Stream<AppUser?> get userChanges => _controller.stream;
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    if (signInCompleter != null) {
+      await signInCompleter!.future;
+    }
+
+    if (signInFailure != null) {
+      throw signInFailure!;
+    }
+
+    _currentUser = AppUser(
+      uid: 'signed-in-user',
+      email: email.trim(),
+      displayName: 'Student User',
+    );
+    _controller.add(_currentUser);
+  }
+
+  @override
+  Future<void> signUp({
+    required String fullName,
+    required String email,
+    required String password,
+  }) async {
+    lastSignUpName = fullName.trim();
+    lastSignUpEmail = email.trim();
+    _currentUser = AppUser(
+      uid: 'new-user',
+      email: lastSignUpEmail,
+      displayName: lastSignUpName,
+    );
+    _controller.add(_currentUser);
+  }
+
+  @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    lastResetEmail = email.trim();
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOutCallCount += 1;
+    _currentUser = null;
+    _controller.add(null);
+  }
+
+  Future<void> dispose() async {
+    await _controller.close();
+  }
 }

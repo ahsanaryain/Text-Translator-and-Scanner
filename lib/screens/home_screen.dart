@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../services/auth_service.dart';
 import '../widgets/app_navigation.dart';
+import '../widgets/auth_scope.dart';
 import 'camera_scanner_screen.dart';
 import 'scan_options_sheet.dart';
 import 'scanned_text_result_screen.dart';
@@ -23,6 +25,56 @@ class HomeScreen extends StatelessWidget {
           duration: const Duration(seconds: 2),
         ),
       );
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          icon: const Icon(Icons.logout_rounded),
+          title: const Text('Log out?'),
+          content: const Text(
+            'You will return to the Login screen. Your Firebase session will end on this device.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop(false);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.of(dialogContext).pop(true);
+              },
+              icon: const Icon(Icons.logout_rounded),
+              label: const Text('Log Out'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!context.mounted || shouldLogout != true) {
+      return;
+    }
+
+    try {
+      await AuthScope.of(context).signOut();
+
+      if (context.mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } on AuthFailure catch (error) {
+      if (context.mounted) {
+        _showMessage(context, error.message);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        _showMessage(context, 'Logout failed. Please try again.');
+      }
+    }
   }
 
   Future<void> _openGalleryScanner(BuildContext context) async {
@@ -131,6 +183,8 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final authService = AuthScope.of(context);
+    final signedInUser = authService.currentUser;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isCompact = MediaQuery.of(context).size.width < 410;
 
@@ -322,7 +376,21 @@ class HomeScreen extends StatelessWidget {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(height: 38),
+                      const SizedBox(height: 24),
+                      _SignedInCard(
+                        name: signedInUser?.friendlyName ?? 'User',
+                        email:
+                            signedInUser?.identityLabel ?? 'Signed in securely',
+                        initials: signedInUser?.initials ?? 'U',
+                        backgroundColor: buttonBackground,
+                        borderColor: borderColor,
+                        primaryText: primaryText,
+                        secondaryText: secondaryText,
+                        onLogout: () {
+                          _confirmLogout(context);
+                        },
+                      ),
+                      const SizedBox(height: 28),
                       Text(
                         'Choose an action',
                         style: TextStyle(
@@ -389,6 +457,120 @@ class HomeScreen extends StatelessWidget {
         bottomNavigationBar: const AppBottomNavigationBar(
           currentDestination: AppDestination.home,
         ),
+      ),
+    );
+  }
+}
+
+class _SignedInCard extends StatelessWidget {
+  const _SignedInCard({
+    required this.name,
+    required this.email,
+    required this.initials,
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.primaryText,
+    required this.secondaryText,
+    required this.onLogout,
+  });
+
+  final String name;
+  final String email;
+  final String initials;
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color primaryText;
+  final Color secondaryText;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: borderColor),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 420;
+          final identity = Row(
+            children: [
+              CircleAvatar(
+                radius: 25,
+                backgroundColor: const Color(0xFFDCEEFF),
+                foregroundColor: const Color(0xFF087BFF),
+                child: Text(
+                  initials,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Signed in as',
+                      style: TextStyle(color: secondaryText, fontSize: 11),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: primaryText,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: secondaryText, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+
+          final logoutButton = OutlinedButton.icon(
+            key: const ValueKey('home-logout-button'),
+            onPressed: onLogout,
+            icon: const Icon(Icons.logout_rounded, size: 18),
+            label: const Text('Log Out'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFD92D20),
+              side: const BorderSide(color: Color(0xFFF0B4AE)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(13),
+              ),
+            ),
+          );
+
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [identity, const SizedBox(height: 12), logoutButton],
+            );
+          }
+
+          return Row(
+            children: [
+              Expanded(child: identity),
+              const SizedBox(width: 12),
+              logoutButton,
+            ],
+          );
+        },
       ),
     );
   }
