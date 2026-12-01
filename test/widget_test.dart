@@ -84,7 +84,9 @@ void main() {
     await tester.enterText(fields.at(1), 'student@example.com');
     await tester.enterText(fields.at(2), 'secret123');
     await tester.enterText(fields.at(3), 'secret123');
+
     final signupButton = find.byKey(const ValueKey('signup-submit-button'));
+
     await tester.ensureVisible(signupButton);
     await tester.pumpAndSettle();
     await tester.tap(signupButton);
@@ -115,9 +117,11 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const ValueKey('login-progress')), findsOneWidget);
+
     final disabledButton = tester.widget<FilledButton>(
       find.byKey(const ValueKey('login-submit-button')),
     );
+
     expect(disabledButton.onPressed, isNull);
 
     signInCompleter.complete();
@@ -166,10 +170,12 @@ void main() {
     await tester.pumpAndSettle();
 
     final logoutButton = find.byKey(const ValueKey('home-logout-button'));
+
     await tester.ensureVisible(logoutButton);
     await tester.pumpAndSettle();
     await tester.tap(logoutButton);
     await tester.pumpAndSettle();
+
     await tester.tap(find.widgetWithText(FilledButton, 'Log Out'));
     await tester.pumpAndSettle();
 
@@ -191,6 +197,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField), 'student@example.com');
+
     await tester.tap(find.byKey(const ValueKey('reset-password-button')));
     await tester.pumpAndSettle();
 
@@ -199,6 +206,26 @@ void main() {
       find.textContaining('A password reset link was sent'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Forgot Password validates email before sending', (tester) async {
+    final authService = FakeAuthService();
+    addTearDown(authService.dispose);
+
+    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
+    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Forgot Password?'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField), 'not-an-email');
+
+    await tester.tap(find.byKey(const ValueKey('reset-password-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter a valid email address.'), findsOneWidget);
+    expect(authService.lastResetEmail, isNull);
   });
 }
 
@@ -248,11 +275,13 @@ class FakeAuthService implements AuthService {
   }) async {
     lastSignUpName = fullName.trim();
     lastSignUpEmail = email.trim();
+
     _currentUser = AppUser(
       uid: 'new-user',
       email: lastSignUpEmail,
       displayName: lastSignUpName,
     );
+
     _controller.add(_currentUser);
   }
 
