@@ -95,7 +95,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
     return AuthPageShell(
       title: 'Create your account',
-      subtitle: 'Sign up with your name, email and a secure password.',
+      subtitle: 'Sign up, then verify your email to open your account.',
       showBackButton: true,
       child: AutofillGroup(
         child: Form(
@@ -202,7 +202,7 @@ class _SignupScreenState extends State<SignupScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Use at least 6 characters. Your account will be created securely through Firebase Authentication.',
+                      'Use at least 6 characters. We will send a secure verification link to your email.',
                       style: TextStyle(
                         color: secondaryText,
                         fontSize: 12,

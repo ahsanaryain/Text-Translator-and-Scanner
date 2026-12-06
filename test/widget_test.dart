@@ -15,6 +15,7 @@ void main() {
         uid: 'user-1',
         email: 'ahsan@example.com',
         displayName: 'Muhammad Ahsan Iqbal',
+        emailVerified: true,
       ),
     );
     addTearDown(authService.dispose);
@@ -66,35 +67,84 @@ void main() {
     );
   });
 
-  testWidgets('valid Signup sends full name to auth service and opens Home', (
-    tester,
-  ) async {
-    final authService = FakeAuthService();
-    addTearDown(authService.dispose);
+  testWidgets(
+    'valid Signup sends verification email and opens verification flow',
+    (tester) async {
+      final authService = FakeAuthService();
+      addTearDown(authService.dispose);
 
-    await tester.pumpWidget(TextTranslatorScannerApp(authService: authService));
-    await tester.pump(const Duration(milliseconds: 2700));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        TextTranslatorScannerApp(authService: authService),
+      );
+      await tester.pump(const Duration(milliseconds: 2700));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Create account'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Create account'));
+      await tester.pumpAndSettle();
 
-    final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'Student User');
-    await tester.enterText(fields.at(1), 'student@example.com');
-    await tester.enterText(fields.at(2), 'secret123');
-    await tester.enterText(fields.at(3), 'secret123');
-    final signupButton = find.byKey(const ValueKey('signup-submit-button'));
-    await tester.ensureVisible(signupButton);
-    await tester.pumpAndSettle();
-    await tester.tap(signupButton);
-    await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Student User');
+      await tester.enterText(fields.at(1), 'student@example.com');
+      await tester.enterText(fields.at(2), 'secret123');
+      await tester.enterText(fields.at(3), 'secret123');
+      final signupButton = find.byKey(const ValueKey('signup-submit-button'));
+      await tester.ensureVisible(signupButton);
+      await tester.pumpAndSettle();
+      await tester.tap(signupButton);
+      await tester.pumpAndSettle();
 
-    expect(authService.lastSignUpName, 'Student User');
-    expect(authService.lastSignUpEmail, 'student@example.com');
-    expect(find.text('Student User'), findsOneWidget);
-    expect(find.text('Choose an action'), findsOneWidget);
-  });
+      expect(authService.lastSignUpName, 'Student User');
+      expect(authService.lastSignUpEmail, 'student@example.com');
+      expect(authService.verificationEmailSendCount, 1);
+      expect(find.text('Verify your email'), findsOneWidget);
+      expect(find.text('student@example.com'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'unverified user can resend email and continue after verification',
+    (tester) async {
+      final authService = FakeAuthService(
+        initialUser: const AppUser(
+          uid: 'unverified-user',
+          email: 'student@example.com',
+          displayName: 'Student User',
+          emailVerified: false,
+        ),
+      )..verifyOnRefresh = true;
+      addTearDown(authService.dispose);
+
+      await tester.pumpWidget(
+        TextTranslatorScannerApp(authService: authService),
+      );
+      await tester.pump(const Duration(milliseconds: 2700));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Verify your email'), findsOneWidget);
+      final resendButton = find.byKey(
+        const ValueKey('resend-verification-button'),
+      );
+      await tester.ensureVisible(resendButton);
+      await tester.pumpAndSettle();
+      await tester.tap(resendButton);
+      await tester.pumpAndSettle();
+      expect(authService.verificationEmailSendCount, 1);
+      expect(
+        find.text('Verification email sent. Check your inbox and spam folder.'),
+        findsOneWidget,
+      );
+
+      final checkButton = find.byKey(
+        const ValueKey('check-email-verification-button'),
+      );
+      await tester.ensureVisible(checkButton);
+      await tester.pumpAndSettle();
+      await tester.tap(checkButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Choose an action'), findsOneWidget);
+    },
+  );
 
   testWidgets('Login disables submit button while Firebase request runs', (
     tester,
@@ -157,6 +207,7 @@ void main() {
         uid: 'user-1',
         email: 'student@example.com',
         displayName: 'Student User',
+        emailVerified: true,
       ),
     );
     addTearDown(authService.dispose);
@@ -195,10 +246,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(authService.lastResetEmail, 'student@example.com');
-    expect(
-      find.textContaining('A password reset link was sent'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('If an account exists for'), findsOneWidget);
   });
 
   testWidgets('Forgot Password validates email before sending', (tester) async {
@@ -263,6 +311,8 @@ class FakeAuthService implements AuthService {
   String? lastSignUpName;
   String? lastSignUpEmail;
   int signOutCallCount = 0;
+  int verificationEmailSendCount = 0;
+  bool verifyOnRefresh = false;
 
   @override
   AppUser? get currentUser => _currentUser;
@@ -284,6 +334,7 @@ class FakeAuthService implements AuthService {
       uid: 'signed-in-user',
       email: email.trim(),
       displayName: 'Student User',
+      emailVerified: true,
     );
     _controller.add(_currentUser);
   }
@@ -300,13 +351,40 @@ class FakeAuthService implements AuthService {
       uid: 'new-user',
       email: lastSignUpEmail,
       displayName: lastSignUpName,
+      emailVerified: false,
     );
     _controller.add(_currentUser);
+    await sendEmailVerification();
   }
 
   @override
   Future<void> sendPasswordResetEmail(String email) async {
     lastResetEmail = email.trim();
+  }
+
+  @override
+  Future<void> sendEmailVerification() async {
+    verificationEmailSendCount += 1;
+  }
+
+  @override
+  Future<bool> reloadCurrentUser() async {
+    final user = _currentUser;
+    if (user == null) {
+      return false;
+    }
+
+    if (verifyOnRefresh && !user.emailVerified) {
+      _currentUser = AppUser(
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        emailVerified: true,
+      );
+      _controller.add(_currentUser);
+    }
+
+    return _currentUser?.emailVerified ?? false;
   }
 
   @override

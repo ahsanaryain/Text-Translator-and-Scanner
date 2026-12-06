@@ -65,7 +65,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           const SnackBar(
-            content: Text('Password reset email sent successfully.'),
+            content: Text(
+              'If the address is registered, check your inbox for a reset link.',
+            ),
             behavior: SnackBarBehavior.floating,
             backgroundColor: Color(0xFF067647),
           ),
@@ -156,7 +158,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'A password reset link was sent to $_sentToEmail. Check your inbox and spam folder.',
+                        'If an account exists for $_sentToEmail, a reset link will arrive shortly. Check your inbox and spam folder.',
                         style: TextStyle(
                           color: successText,
                           fontSize: 13,

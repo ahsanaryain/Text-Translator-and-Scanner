@@ -43,6 +43,7 @@ app.*.map.json
 
 # Local report build environment and intermediate render files
 .venv/
+.venv-report/
 .report-render/
 __pycache__/
 
@@ -68,10 +69,11 @@ lib/config/secrets.dart
 *.pfx
 *.key
 
-# Personal Firebase configuration: each student keeps a separate local project
+# Personal Firebase project selection stays local for each student
 .firebase/
 .firebaserc
-firebase.json
+# Keep the shared Firebase CLI config that points to the Firestore rules file.
+!firebase.json
 lib/firebase_options.dart
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/app_user.dart';
 import '../../services/auth_service.dart';
 import '../home_screen.dart';
+import 'email_verification_screen.dart';
 import 'login_screen.dart';
 
 class AuthGate extends StatelessWidget {
@@ -20,8 +21,17 @@ class AuthGate extends StatelessWidget {
           return const _AuthStateErrorScreen();
         }
 
-        if (snapshot.data != null) {
-          return const HomeScreen(key: ValueKey('home-screen'));
+        final user = snapshot.data;
+        if (user != null) {
+          if (user.emailVerified) {
+            return const HomeScreen(key: ValueKey('home-screen'));
+          }
+
+          return EmailVerificationScreen(
+            key: const ValueKey('email-verification-screen'),
+            authService: authService,
+            user: user,
+          );
         }
 
         return LoginScreen(

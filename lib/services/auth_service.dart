@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../models/app_user.dart';
 
@@ -16,6 +17,10 @@ abstract interface class AuthService {
   Future<void> signIn({required String email, required String password});
 
   Future<void> sendPasswordResetEmail(String email);
+
+  Future<void> sendEmailVerification();
+
+  Future<bool> reloadCurrentUser();
 
   Future<void> signOut();
 }
@@ -45,11 +50,30 @@ class FirebaseAuthService implements AuthService {
         email: email.trim(),
         password: password,
       );
+      final user = credential.user;
+      if (user == null) {
+        throw const AuthFailure(
+          'The account could not be created. Please try again.',
+        );
+      }
 
-      await credential.user?.updateDisplayName(fullName.trim());
-      await credential.user?.reload();
+      await user.updateDisplayName(fullName.trim());
+      await user.reload();
+
+      // Account creation should still finish if Firebase cannot send the
+      // verification email; the verification screen offers a safe retry action.
+      try {
+        await sendEmailVerification();
+      } on AuthFailure {
+        // The account stays on the verification screen, where the user can retry.
+        debugPrint(
+          'Signup verification email could not be sent; retry is available.',
+        );
+      }
     } on FirebaseAuthException catch (error) {
       throw AuthFailure(_friendlyMessage(error));
+    } on AuthFailure {
+      rethrow;
     } catch (_) {
       throw const AuthFailure(
         'The account could not be created. Please try again.',
@@ -76,10 +100,55 @@ class FirebaseAuthService implements AuthService {
     try {
       await _firebaseAuth.sendPasswordResetEmail(email: email.trim());
     } on FirebaseAuthException catch (error) {
+      // Keep the response generic even when email-enumeration protection is
+      // disabled for the Firebase project.
+      if (error.code == 'user-not-found') {
+        return;
+      }
       throw AuthFailure(_friendlyMessage(error));
     } catch (_) {
       throw const AuthFailure(
-        'The reset email could not be sent. Please try again.',
+        'The reset email could not be requested. Please try again later.',
+      );
+    }
+  }
+
+  @override
+  Future<void> sendEmailVerification() async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) {
+      throw const AuthFailure(
+        'Please sign in again before requesting this email.',
+      );
+    }
+
+    try {
+      await user.sendEmailVerification();
+    } on FirebaseAuthException catch (error) {
+      throw AuthFailure(_friendlyMessage(error));
+    } catch (_) {
+      throw const AuthFailure(
+        'The verification email could not be sent. Please try again later.',
+      );
+    }
+  }
+
+  @override
+  Future<bool> reloadCurrentUser() async {
+    try {
+      final user = _firebaseAuth.currentUser;
+      if (user == null) {
+        return false;
+      }
+
+      await user.reload();
+      await _firebaseAuth.currentUser?.getIdToken(true);
+      return _firebaseAuth.currentUser?.emailVerified ?? false;
+    } on FirebaseAuthException catch (error) {
+      throw AuthFailure(_friendlyMessage(error));
+    } catch (_) {
+      throw const AuthFailure(
+        'The account status could not be refreshed. Please try again.',
       );
     }
   }
@@ -104,6 +173,7 @@ class FirebaseAuthService implements AuthService {
       uid: user.uid,
       email: user.email,
       displayName: user.displayName,
+      emailVerified: user.emailVerified,
     );
   }
 

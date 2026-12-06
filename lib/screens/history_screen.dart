@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../models/saved_scan.dart';
+import '../services/saved_scan_repository.dart';
 import '../widgets/app_navigation.dart';
+import '../widgets/auth_scope.dart';
+import 'saved_scan_form_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -11,111 +14,142 @@ class HistoryScreen extends StatefulWidget {
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
-  final List<_HistoryEntry> _entries = [
-    const _HistoryEntry(
-      originalText: 'Hello, how are you?',
-      translatedText: 'آپ کیسے ہیں؟',
-      sourceLanguage: 'English',
-      targetLanguage: 'Urdu',
-      time: 'Today, 10:24 AM',
-      type: _HistoryEntryType.text,
-    ),
-    const _HistoryEntry(
-      originalText: 'Education is the key to a better future.',
-      translatedText: 'تعلیم بہتر مستقبل کی کنجی ہے۔',
-      sourceLanguage: 'English',
-      targetLanguage: 'Urdu',
-      time: 'Today, 9:42 AM',
-      type: _HistoryEntryType.image,
-    ),
-    const _HistoryEntry(
-      originalText: 'Well done!',
-      translatedText: 'بہت خوب!',
-      sourceLanguage: 'English',
-      targetLanguage: 'Urdu',
-      time: 'Yesterday, 6:15 PM',
-      type: _HistoryEntryType.text,
-    ),
-    const _HistoryEntry(
-      originalText: 'Good morning',
-      translatedText: 'صبح بخیر',
-      sourceLanguage: 'English',
-      targetLanguage: 'Urdu',
-      time: 'Yesterday, 8:05 AM',
-      type: _HistoryEntryType.image,
-    ),
-  ];
+  final SavedScanRepository _repository = SavedScanRepository();
+  final TextEditingController _searchController = TextEditingController();
+  final Set<String> _deletingIds = <String>{};
 
-  _HistoryFilter _selectedFilter = _HistoryFilter.all;
+  String? _uid;
+  Stream<List<SavedScan>>? _recordsStream;
+  SavedScanCategory? _categoryFilter;
+  SavedScanStatus? _statusFilter;
 
-  List<_HistoryEntry> get _filteredEntries {
-    switch (_selectedFilter) {
-      case _HistoryFilter.all:
-        return List<_HistoryEntry>.unmodifiable(_entries);
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final uid = AuthScope.of(context).currentUser?.uid;
 
-      case _HistoryFilter.text:
-        return _entries
-            .where((entry) => entry.type == _HistoryEntryType.text)
-            .toList(growable: false);
-
-      case _HistoryFilter.images:
-        return _entries
-            .where((entry) => entry.type == _HistoryEntryType.image)
-            .toList(growable: false);
+    if (uid != _uid) {
+      _uid = uid;
+      _recordsStream = uid == null ? null : _repository.watchForUser(uid);
     }
   }
 
-  Future<void> _clearHistory() async {
-    if (_entries.isEmpty) {
-      _showMessage('History is already empty.');
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openForm({
+    SavedScan? record,
+    String? initialContent,
+    SavedScanSource source = SavedScanSource.typed,
+  }) async {
+    final uid = AuthScope.of(context).currentUser?.uid ?? _uid;
+    if (uid == null) {
+      _showMessage('Please sign in again to manage saved scans.');
       return;
     }
 
-    final shouldClear = await showDialog<bool>(
+    final didSave = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (context) => SavedScanFormScreen(
+          uid: uid,
+          record: record,
+          initialContent: initialContent,
+          initialSource: source,
+        ),
+      ),
+    );
+
+    if (!mounted || didSave != true) {
+      return;
+    }
+    _showMessage(record == null ? 'Saved scan added.' : 'Saved scan updated.');
+  }
+
+  Future<void> _confirmDelete(SavedScan record) async {
+    final shouldDelete = await showDialog<bool>(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Clear history?'),
-          content: const Text(
-            'This will remove all sample history entries from this screen.',
+          icon: const Icon(Icons.delete_outline_rounded),
+          title: const Text('Delete saved scan?'),
+          content: Text(
+            '“${record.title}” will be permanently removed from your History.',
           ),
           actions: [
             TextButton(
-              onPressed: () {
-                Navigator.of(context).pop(false);
-              },
+              onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () {
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Clear'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Delete'),
             ),
           ],
         );
       },
     );
 
-    if (!mounted || shouldClear != true) {
+    if (!mounted || shouldDelete != true) {
       return;
     }
 
-    setState(_entries.clear);
-    _showMessage('History cleared.');
+    final uid = AuthScope.of(context).currentUser?.uid ?? _uid;
+    if (uid == null) {
+      _showMessage('Please sign in again to delete this saved scan.');
+      return;
+    }
+
+    setState(() => _deletingIds.add(record.id));
+    try {
+      await _repository.delete(uid, record.id);
+      if (mounted) {
+        _showMessage('Saved scan deleted.');
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage(SavedScanRepository.friendlyMessage(error));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _deletingIds.remove(record.id));
+      }
+    }
   }
 
-  void _deleteEntry(_HistoryEntry entry) {
-    setState(() {
-      _entries.remove(entry);
-    });
+  List<SavedScan> _applyFilters(List<SavedScan> records) {
+    final query = _searchController.text.trim().toLowerCase();
 
-    _showMessage('History item removed.');
+    return records
+        .where((record) {
+          final matchesQuery =
+              query.isEmpty ||
+              record.title.toLowerCase().contains(query) ||
+              record.content.toLowerCase().contains(query);
+          final matchesCategory =
+              _categoryFilter == null || record.category == _categoryFilter;
+          final matchesStatus =
+              _statusFilter == null || record.status == _statusFilter;
+
+          return matchesQuery && matchesCategory && matchesStatus;
+        })
+        .toList(growable: false);
+  }
+
+  void _retryStream() {
+    final uid = _uid;
+    if (uid == null) {
+      return;
+    }
+    setState(() {
+      _recordsStream = _repository.watchForUser(uid);
+    });
   }
 
   void _showMessage(String message) {
     final messenger = ScaffoldMessenger.of(context);
-
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -123,523 +157,424 @@ class _HistoryScreenState extends State<HistoryScreen> {
       );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final backgroundColor = isDark
-        ? const Color(0xFF020617)
-        : const Color(0xFFF4F9FF);
-
-    final surfaceColor = isDark
-        ? const Color(0xFF071A38)
-        : const Color(0xFFFFFFFF);
-
-    final primaryText = isDark
-        ? const Color(0xFFF7FAFF)
-        : const Color(0xFF08204A);
-
-    final secondaryText = isDark
-        ? const Color(0xFFB7C8E8)
-        : const Color(0xFF55708F);
-
-    final borderColor = isDark
-        ? const Color(0xFF1D4A88)
-        : const Color(0xFFD8E8FA);
-
-    final selectedFilterColor = isDark
-        ? const Color(0xFF103B78)
-        : const Color(0xFFDCEEFF);
-
-    final overlayStyle = SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-      systemNavigationBarColor: surfaceColor,
-      systemNavigationBarIconBrightness: isDark
-          ? Brightness.light
-          : Brightness.dark,
-    );
-
-    final filteredEntries = _filteredEntries;
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: overlayStyle,
-      child: Scaffold(
-        backgroundColor: backgroundColor,
-        drawer: const AppNavigationDrawer(
-          currentDestination: AppDestination.history,
-        ),
-        appBar: AppBar(
-          backgroundColor: backgroundColor,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          centerTitle: true,
-          leading: Builder(
-            builder: (context) {
-              return IconButton(
-                tooltip: 'Menu',
-                onPressed: () {
-                  Scaffold.of(context).openDrawer();
-                },
-                icon: Icon(Icons.menu_rounded, color: primaryText),
-              );
-            },
-          ),
-          title: Text(
-            'History',
-            style: TextStyle(
-              color: primaryText,
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'Clear history',
-              onPressed: _clearHistory,
-              icon: Icon(Icons.delete_sweep_outlined, color: secondaryText),
-            ),
-            const SizedBox(width: 6),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _HistoryFilterChip(
-                            label: 'All',
-                            icon: Icons.apps_rounded,
-                            isSelected: _selectedFilter == _HistoryFilter.all,
-                            selectedColor: selectedFilterColor,
-                            borderColor: borderColor,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                            onSelected: () {
-                              setState(() {
-                                _selectedFilter = _HistoryFilter.all;
-                              });
-                            },
-                          ),
-                          const SizedBox(width: 10),
-                          _HistoryFilterChip(
-                            label: 'Text',
-                            icon: Icons.text_fields_rounded,
-                            isSelected: _selectedFilter == _HistoryFilter.text,
-                            selectedColor: selectedFilterColor,
-                            borderColor: borderColor,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                            onSelected: () {
-                              setState(() {
-                                _selectedFilter = _HistoryFilter.text;
-                              });
-                            },
-                          ),
-                          const SizedBox(width: 10),
-                          _HistoryFilterChip(
-                            label: 'Images',
-                            icon: Icons.image_outlined,
-                            isSelected:
-                                _selectedFilter == _HistoryFilter.images,
-                            selectedColor: selectedFilterColor,
-                            borderColor: borderColor,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                            onSelected: () {
-                              setState(() {
-                                _selectedFilter = _HistoryFilter.images;
-                              });
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Recent activity',
-                            style: TextStyle(
-                              color: primaryText,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${filteredEntries.length} items',
-                          style: TextStyle(
-                            color: secondaryText,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: filteredEntries.isEmpty
-                        ? _EmptyHistory(
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                            borderColor: borderColor,
-                            surfaceColor: surfaceColor,
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                            itemCount: filteredEntries.length,
-                            separatorBuilder: (context, index) {
-                              return const SizedBox(height: 12);
-                            },
-                            itemBuilder: (context, index) {
-                              final entry = filteredEntries[index];
-
-                              return _HistoryEntryCard(
-                                entry: entry,
-                                surfaceColor: surfaceColor,
-                                primaryText: primaryText,
-                                secondaryText: secondaryText,
-                                borderColor: borderColor,
-                                onDelete: () {
-                                  _deleteEntry(entry);
-                                },
-                              );
-                            },
-                          ),
-                  ),
-                  Container(
-                    margin: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                    padding: const EdgeInsets.all(13),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFF073336)
-                          : const Color(0xFFF2FCFB),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: isDark
-                            ? const Color(0xFF126064)
-                            : const Color(0xFFCDEDEA),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.info_outline_rounded,
-                          color: Color(0xFF00AFA5),
-                          size: 21,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Saved translations will be connected during the backend phase.',
-                            style: TextStyle(
-                              color: secondaryText,
-                              fontSize: 12,
-                              height: 1.4,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        bottomNavigationBar: const AppBottomNavigationBar(
-          currentDestination: AppDestination.history,
-        ),
-      ),
-    );
-  }
-}
-
-enum _HistoryFilter { all, text, images }
-
-enum _HistoryEntryType { text, image }
-
-class _HistoryEntry {
-  const _HistoryEntry({
-    required this.originalText,
-    required this.translatedText,
-    required this.sourceLanguage,
-    required this.targetLanguage,
-    required this.time,
-    required this.type,
-  });
-
-  final String originalText;
-  final String translatedText;
-  final String sourceLanguage;
-  final String targetLanguage;
-  final String time;
-  final _HistoryEntryType type;
-}
-
-class _HistoryFilterChip extends StatelessWidget {
-  const _HistoryFilterChip({
-    required this.label,
-    required this.icon,
-    required this.isSelected,
-    required this.selectedColor,
-    required this.borderColor,
-    required this.primaryText,
-    required this.secondaryText,
-    required this.onSelected,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool isSelected;
-  final Color selectedColor;
-  final Color borderColor;
-  final Color primaryText;
-  final Color secondaryText;
-  final VoidCallback onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: isSelected ? selectedColor : Colors.transparent,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onSelected,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor),
-          ),
+  Widget _buildFilterChips() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                color: isSelected ? const Color(0xFF087BFF) : secondaryText,
-                size: 18,
+              ChoiceChip(
+                label: const Text('All categories'),
+                selected: _categoryFilter == null,
+                onSelected: (_) => setState(() => _categoryFilter = null),
               ),
-              const SizedBox(width: 7),
-              Text(
-                label,
-                style: TextStyle(
-                  color: primaryText,
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+              const SizedBox(width: 8),
+              ...SavedScanCategory.values.map(
+                (category) => Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(category.label),
+                    selected: _categoryFilter == category,
+                    onSelected: (_) => setState(() {
+                      _categoryFilter = _categoryFilter == category
+                          ? null
+                          : category;
+                    }),
+                  ),
                 ),
               ),
             ],
           ),
         ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('Any status'),
+              selected: _statusFilter == null,
+              onSelected: (_) => setState(() => _statusFilter = null),
+            ),
+            ...SavedScanStatus.values.map(
+              (status) => ChoiceChip(
+                label: Text(status.label),
+                selected: _statusFilter == status,
+                onSelected: (_) => setState(() {
+                  _statusFilter = _statusFilter == status ? null : status;
+                }),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRecords() {
+    if (_recordsStream == null) {
+      return const _HistoryStatePanel(
+        icon: Icons.lock_outline_rounded,
+        title: 'Sign in required',
+        message: 'Sign in to view and manage your private saved scans.',
+      );
+    }
+
+    return StreamBuilder<List<SavedScan>>(
+      stream: _recordsStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _HistoryStatePanel(
+            icon: Icons.cloud_off_rounded,
+            title: 'Could not load saved scans',
+            message: SavedScanRepository.friendlyMessage(snapshot.error!),
+            action: FilledButton.tonalIcon(
+              onPressed: _retryStream,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Try again'),
+            ),
+          );
+        }
+
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final records = snapshot.data!;
+        if (records.isEmpty) {
+          return _HistoryStatePanel(
+            icon: Icons.bookmarks_outlined,
+            title: 'No saved scans yet',
+            message: 'Save recognized text from a scan, or add a record to get started.',
+            action: FilledButton.icon(
+              onPressed: () => _openForm(),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add saved scan'),
+            ),
+          );
+        }
+
+        final visibleRecords = _applyFilters(records);
+        if (visibleRecords.isEmpty) {
+          return const _HistoryStatePanel(
+            icon: Icons.search_off_rounded,
+            title: 'No matching records',
+            message: 'Try another search term or change the selected filters.',
+          );
+        }
+
+        return ListView.separated(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          itemCount: visibleRecords.length,
+          separatorBuilder: (context, index) => const SizedBox(height: 12),
+          itemBuilder: (context, index) {
+            final record = visibleRecords[index];
+            return _SavedScanCard(
+              record: record,
+              isDeleting: _deletingIds.contains(record.id),
+              onTap: () => _openForm(record: record),
+              onDelete: () => _confirmDelete(record),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      drawer: const AppNavigationDrawer(
+        currentDestination: AppDestination.history,
+      ),
+      appBar: AppBar(
+        title: const Text('Saved Scans'),
+        actions: [
+          IconButton(
+            tooltip: 'Add saved scan',
+            onPressed: () => _openForm(),
+            icon: const Icon(Icons.add_rounded),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: 'Search title or scanned text',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                  filled: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: _buildFilterChips(),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Your records update live from Firestore',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ),
+                  if (_uid != null)
+                    Text(
+                      _searchController.text.isEmpty &&
+                              _categoryFilter == null &&
+                              _statusFilter == null
+                          ? 'Newest first'
+                          : 'Filtered',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(child: _buildRecords()),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openForm(),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Add saved scan'),
+      ),
+      bottomNavigationBar: const AppBottomNavigationBar(
+        currentDestination: AppDestination.history,
       ),
     );
   }
 }
 
-class _HistoryEntryCard extends StatelessWidget {
-  const _HistoryEntryCard({
-    required this.entry,
-    required this.surfaceColor,
-    required this.primaryText,
-    required this.secondaryText,
-    required this.borderColor,
+class _SavedScanCard extends StatelessWidget {
+  const _SavedScanCard({
+    required this.record,
+    required this.isDeleting,
+    required this.onTap,
     required this.onDelete,
   });
 
-  final _HistoryEntry entry;
-  final Color surfaceColor;
-  final Color primaryText;
-  final Color secondaryText;
-  final Color borderColor;
+  final SavedScan record;
+  final bool isDeleting;
+  final VoidCallback onTap;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    final isImage = entry.type == _HistoryEntryType.image;
-    final accentColor = isImage
-        ? const Color(0xFF00AFA5)
-        : const Color(0xFF087BFF);
+    final colors = Theme.of(context).colorScheme;
 
-    final accentBackground = isImage
-        ? const Color(0xFFDDF8F5)
-        : const Color(0xFFDCEEFF);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    backgroundColor: colors.primaryContainer,
+                    foregroundColor: colors.onPrimaryContainer,
+                    child: Icon(
+                      record.source == SavedScanSource.typed
+                          ? Icons.text_fields_rounded
+                          : Icons.document_scanner_outlined,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          record.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${record.category.label} · ${record.source.label} · ${record.status.label}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (record.isFavorite)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Icon(Icons.star_rounded, color: colors.tertiary),
+                    ),
+                  IconButton(
+                    tooltip: 'Delete saved scan',
+                    onPressed: isDeleting ? null : onDelete,
+                    icon: isDeleting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.delete_outline_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                record.content,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(height: 1.45, color: colors.onSurfaceVariant),
+              ),
+              const SizedBox(height: 13),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _MetadataPill(
+                    icon: Icons.low_priority_rounded,
+                    label: 'Priority ${record.priority}',
+                  ),
+                  _MetadataPill(
+                    icon: Icons.text_snippet_outlined,
+                    label: '${record.wordCount} words',
+                  ),
+                  _MetadataPill(
+                    icon: Icons.schedule_rounded,
+                    label: _formatTimestamp(record.updatedAt),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatTimestamp(DateTime? value) {
+    if (value == null) {
+      return 'Just now';
+    }
+
+    final local = value.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${local.day}/${local.month}/${local.year} $hour:$minute';
+  }
+}
+
+class _MetadataPill extends StatelessWidget {
+  const _MetadataPill({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
 
     return Container(
-      padding: const EdgeInsets.all(17),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1000235A),
-            blurRadius: 18,
-            offset: Offset(0, 7),
-          ),
-        ],
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(30),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: accentBackground,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  isImage ? Icons.image_outlined : Icons.text_fields_rounded,
-                  color: accentColor,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isImage ? 'Image scan' : 'Typed text',
-                      style: TextStyle(
-                        color: primaryText,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${entry.sourceLanguage}  →  ${entry.targetLanguage}',
-                      style: TextStyle(
-                        color: secondaryText,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Delete item',
-                onPressed: onDelete,
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  color: secondaryText,
-                  size: 21,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 15),
-          Text(
-            entry.originalText,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: primaryText,
-              fontSize: 15,
-              height: 1.4,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Divider(color: borderColor, height: 1),
-          ),
-          Text(
-            entry.translatedText,
-            textDirection: TextDirection.rtl,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: primaryText, fontSize: 15, height: 1.5),
-          ),
-          const SizedBox(height: 13),
-          Row(
-            children: [
-              Icon(Icons.schedule_rounded, color: secondaryText, size: 15),
-              const SizedBox(width: 6),
-              Text(
-                entry.time,
-                style: TextStyle(
-                  color: secondaryText,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
+          Icon(icon, size: 14, color: colors.onSurfaceVariant),
+          const SizedBox(width: 5),
+          Text(label, style: Theme.of(context).textTheme.labelSmall),
         ],
       ),
     );
   }
 }
 
-class _EmptyHistory extends StatelessWidget {
-  const _EmptyHistory({
-    required this.primaryText,
-    required this.secondaryText,
-    required this.borderColor,
-    required this.surfaceColor,
+class _HistoryStatePanel extends StatelessWidget {
+  const _HistoryStatePanel({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.action,
   });
 
-  final Color primaryText;
-  final Color secondaryText;
-  final Color borderColor;
-  final Color surfaceColor;
+  final IconData icon;
+  final String title;
+  final String message;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
     return Center(
-      child: Container(
-        margin: const EdgeInsets.all(20),
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(28),
-        decoration: BoxDecoration(
-          color: surfaceColor,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: borderColor),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.history_toggle_off_rounded,
-              color: Color(0xFF087BFF),
-              size: 52,
-            ),
-            const SizedBox(height: 15),
-            Text(
-              'No history found',
-              style: TextStyle(
-                color: primaryText,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 54, color: colors.primary),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              'Your saved scans and translations will appear here.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: secondaryText, fontSize: 13, height: 1.4),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: colors.onSurfaceVariant, height: 1.45),
+              ),
+              if (action != null) ...[const SizedBox(height: 20), action!],
+            ],
+          ),
         ),
       ),
     );

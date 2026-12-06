@@ -3,15 +3,21 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/saved_scan.dart';
+import '../widgets/auth_scope.dart';
+import 'saved_scan_form_screen.dart';
+
 class ScannedTextResultScreen extends StatefulWidget {
   const ScannedTextResultScreen({
     required this.imagePath,
     required this.recognizedText,
+    this.source = SavedScanSource.camera,
     super.key,
   });
 
   final String imagePath;
   final String recognizedText;
+  final SavedScanSource source;
 
   @override
   State<ScannedTextResultScreen> createState() =>
@@ -45,7 +51,7 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
     _showMessage('Scanned text copied.');
   }
 
-  void _saveText() {
+  Future<void> _saveText() async {
     final text = _textController.text.trim();
 
     if (text.isEmpty) {
@@ -53,7 +59,28 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
       return;
     }
 
-    _showMessage('Save feature will be connected with History next.');
+    final signedInUser = AuthScope.of(context).currentUser;
+    if (signedInUser == null) {
+      _showMessage('Please sign in again before saving scanned text.');
+      return;
+    }
+
+    final didSave = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (context) => SavedScanFormScreen(
+          uid: signedInUser.uid,
+          initialContent: text,
+          initialSource: widget.source,
+        ),
+      ),
+    );
+
+    if (!mounted) {
+      return;
+    }
+    if (didSave == true) {
+      _showMessage('Scanned text saved to History.');
+    }
   }
 
   void _showMessage(String message) {

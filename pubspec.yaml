@@ -1,5 +1,5 @@
 name: text_translator_and_scanner
-description: "Android text scanning and translation frontend with Firebase Authentication."
+description: "Android text scanning app with Firebase Authentication and user-scoped Firestore CRUD."
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -14,6 +14,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   firebase_core: ^5.2.0
   firebase_auth: ^7.1.0
+  firebase_app_check: ^0.5.2
+  cloud_firestore: ^7.2.0
   camera: ^0.12.1
   google_mlkit_text_recognition: ^1.0.1
   image_picker: ^1.2.4

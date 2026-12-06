@@ -1,0 +1,77 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function validSavedScan(data) {
+      return data.keys().hasAll([
+          'title',
+          'normalizedTitle',
+          'content',
+          'category',
+          'priority',
+          'isFavorite',
+          'status',
+          'source',
+          'wordCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'normalizedTitle',
+          'content',
+          'category',
+          'priority',
+          'isFavorite',
+          'status',
+          'source',
+          'wordCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 50
+        && data.normalizedTitle is string
+        && data.normalizedTitle.size() >= 2
+        && data.normalizedTitle.size() <= 50
+        && data.content is string
+        && data.content.size() >= 3
+        && data.content.size() <= 5000
+        && data.category in ['study', 'work', 'personal', 'other']
+        && data.priority is int
+        && data.priority >= 1
+        && data.priority <= 5
+        && data.isFavorite is bool
+        && data.status in ['active', 'archived']
+        && data.source in ['camera', 'gallery', 'typed']
+        && data.wordCount is int
+        && data.wordCount >= 1
+        && data.wordCount <= 5000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/saved_scans/{scanId} {
+      allow get, list: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && validSavedScan(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && validSavedScan(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isOwner(userId);
+    }
+  }
+}

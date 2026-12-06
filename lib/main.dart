@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/about_app_screen.dart';
@@ -18,11 +20,41 @@ Future<void> main() async {
 
   try {
     await Firebase.initializeApp();
+    try {
+      await _activateAppCheck();
+    } catch (_) {
+      // Keep sign-in available when App Check is not configured for this device.
+      debugPrint('Firebase App Check could not be initialized.');
+    }
     runApp(TextTranslatorScannerApp(authService: FirebaseAuthService()));
   } on FirebaseException catch (error) {
     runApp(FirebaseSetupErrorApp(errorCode: error.code));
   } catch (_) {
     runApp(const FirebaseSetupErrorApp());
+  }
+}
+
+Future<void> _activateAppCheck() async {
+  if (kIsWeb) {
+    return;
+  }
+
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    await FirebaseAppCheck.instance.activate(
+      providerAndroid: kDebugMode
+          ? const AndroidDebugProvider()
+          : const AndroidPlayIntegrityProvider(),
+    );
+    return;
+  }
+
+  if (defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS) {
+    await FirebaseAppCheck.instance.activate(
+      providerApple: kDebugMode
+          ? const AppleDebugProvider()
+          : const AppleAppAttestWithDeviceCheckFallbackProvider(),
+    );
   }
 }
 

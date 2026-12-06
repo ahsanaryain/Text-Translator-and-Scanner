@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../models/saved_scan.dart';
 import '../services/auth_service.dart';
 import '../widgets/app_navigation.dart';
 import '../widgets/auth_scope.dart';
@@ -138,6 +139,7 @@ class HomeScreen extends StatelessWidget {
             return ScannedTextResultScreen(
               imagePath: selectedImage.path,
               recognizedText: recognizedText.text,
+              source: SavedScanSource.gallery,
             );
           },
         ),

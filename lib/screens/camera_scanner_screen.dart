@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
+import '../models/saved_scan.dart';
 import 'scanned_text_result_screen.dart';
 
 class CameraScannerScreen extends StatefulWidget {
@@ -242,6 +243,7 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
             return ScannedTextResultScreen(
               imagePath: capturedImage.path,
               recognizedText: recognizedText.text,
+              source: SavedScanSource.camera,
             );
           },
         ),
