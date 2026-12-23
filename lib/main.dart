@@ -84,7 +84,10 @@ class TextTranslatorScannerApp extends StatelessWidget {
             return const AboutAppScreen();
           },
           AppRouteNames.typeTranslate: (context) {
-            return const TypeTranslateScreen();
+            final arguments = ModalRoute.of(context)?.settings.arguments;
+            final initialText = arguments is String ? arguments : null;
+
+            return TypeTranslateScreen(initialText: initialText);
           },
         },
         home: AppFlow(authService: authService),
@@ -200,7 +203,7 @@ class FirebaseSetupErrorApp extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Add this student’s google-services.json to android/app, run FlutterFire configuration, and rebuild the Android app.',
+                      'Add this student’s google-services.json to android/app, then rebuild the Android app.',
                       textAlign: TextAlign.center,
                       style: TextStyle(height: 1.5),
                     ),

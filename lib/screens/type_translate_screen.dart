@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/translation_service.dart';
+
 class TypeTranslateScreen extends StatefulWidget {
-  const TypeTranslateScreen({super.key});
+  const TypeTranslateScreen({super.key, this.initialText});
+
+  final String? initialText;
 
   @override
   State<TypeTranslateScreen> createState() => _TypeTranslateScreenState();
@@ -19,11 +23,19 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
     'German',
   ];
 
-  final TextEditingController _inputController = TextEditingController();
+  late final TextEditingController _inputController;
   final TextEditingController _translationController = TextEditingController();
+  final TranslationService _translationService = TranslationService();
 
   String _sourceLanguage = 'English';
   String _targetLanguage = 'Urdu';
+  bool _isTranslating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _inputController = TextEditingController(text: widget.initialText ?? '');
+  }
 
   void _showMessage(String message) {
     final messenger = ScaffoldMessenger.of(context);
@@ -36,6 +48,8 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
   }
 
   void _swapLanguages() {
+    if (_isTranslating) return;
+
     FocusScope.of(context).unfocus();
 
     setState(() {
@@ -50,29 +64,60 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
       final inputText = _inputController.text;
 
       _inputController
-        ..text = _translationController.text
-        ..selection = TextSelection.collapsed(
-          offset: _translationController.text.length,
-        );
+        ..text = translatedText
+        ..selection = TextSelection.collapsed(offset: translatedText.length);
 
       _translationController.text = inputText;
     }
   }
 
   void _clearInput() {
+    if (_isTranslating) return;
+
     _inputController.clear();
     _translationController.clear();
   }
 
-  void _translateText() {
+  Future<void> _translateText() async {
     FocusScope.of(context).unfocus();
 
-    if (_inputController.text.trim().isEmpty) {
+    final input = _inputController.text.trim();
+    if (input.isEmpty) {
       _showMessage('Please enter some text to translate.');
       return;
     }
 
-    _showMessage('Translation service will be connected in the backend phase.');
+    if (_isTranslating) return;
+
+    if (_sourceLanguage == _targetLanguage) {
+      _translationController.text = input;
+      _showMessage('Source and target languages are the same.');
+      return;
+    }
+
+    setState(() => _isTranslating = true);
+    _translationController.clear();
+
+    try {
+      final result = await _translationService.translate(
+        text: input,
+        sourceLanguage: _sourceLanguage,
+        targetLanguage: _targetLanguage,
+      );
+
+      if (!mounted) return;
+      _translationController.text = result;
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          'Translation failed. Check your internet connection; the first use may need to download language models.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isTranslating = false);
+      }
+    }
   }
 
   Future<void> _copyTranslation() async {
@@ -203,8 +248,10 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
                               secondaryText: secondaryText,
                               borderColor: borderColor,
                               onChanged: (language) {
+                                if (_isTranslating) return;
                                 setState(() {
                                   _sourceLanguage = language;
+                                  _translationController.clear();
                                 });
                               },
                             ),
@@ -220,7 +267,9 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
                               ),
                               child: IconButton(
                                 tooltip: 'Swap languages',
-                                onPressed: _swapLanguages,
+                                onPressed: _isTranslating
+                                    ? null
+                                    : _swapLanguages,
                                 icon: const Icon(
                                   Icons.swap_horiz_rounded,
                                   color: Color(0xFF00AFA5),
@@ -238,8 +287,10 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
                               secondaryText: secondaryText,
                               borderColor: borderColor,
                               onChanged: (language) {
+                                if (_isTranslating) return;
                                 setState(() {
                                   _targetLanguage = language;
+                                  _translationController.clear();
                                 });
                               },
                             ),
@@ -292,7 +343,9 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
                                 const SizedBox(width: 6),
                                 IconButton(
                                   tooltip: 'Clear text',
-                                  onPressed: _clearInput,
+                                  onPressed: _isTranslating
+                                      ? null
+                                      : _clearInput,
                                   visualDensity: VisualDensity.compact,
                                   icon: Icon(
                                     Icons.close_rounded,
@@ -305,6 +358,10 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
                             const SizedBox(height: 8),
                             TextField(
                               controller: _inputController,
+                              readOnly: _isTranslating,
+                              onChanged: (_) {
+                                _translationController.clear();
+                              },
                               minLines: 7,
                               maxLines: null,
                               maxLength: 500,
@@ -340,11 +397,20 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
                       ),
                       const SizedBox(height: 18),
                       FilledButton.icon(
-                        onPressed: _translateText,
-                        icon: const Icon(Icons.translate_rounded),
-                        label: const Text(
-                          'Translate',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                        onPressed: _isTranslating ? null : _translateText,
+                        icon: _isTranslating
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.translate_rounded),
+                        label: Text(
+                          _isTranslating ? 'Translating...' : 'Translate',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF00AFA5),
@@ -469,7 +535,7 @@ class _TypeTranslateScreenState extends State<TypeTranslateScreen> {
                             const SizedBox(width: 11),
                             Expanded(
                               child: Text(
-                                'Translation functionality will be connected during the backend phase.',
+                                'Free on-device translation. First use may download language models.',
                                 style: TextStyle(
                                   color: secondaryText,
                                   fontSize: 12,

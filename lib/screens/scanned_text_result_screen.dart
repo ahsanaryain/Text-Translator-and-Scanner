@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/saved_scan.dart';
+import '../widgets/app_navigation.dart';
 import '../widgets/auth_scope.dart';
 import 'saved_scan_form_screen.dart';
 
@@ -30,7 +31,6 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
   @override
   void initState() {
     super.initState();
-
     _textController = TextEditingController(text: widget.recognizedText.trim());
   }
 
@@ -44,11 +44,22 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
 
     await Clipboard.setData(ClipboardData(text: text));
 
-    if (!mounted) {
+    if (!mounted) return;
+    _showMessage('Scanned text copied.');
+  }
+
+  Future<void> _translateText() async {
+    final text = _textController.text.trim();
+
+    if (text.isEmpty) {
+      _showMessage('There is no text to translate.');
       return;
     }
 
-    _showMessage('Scanned text copied.');
+    FocusScope.of(context).unfocus();
+
+    await Navigator.of(context)
+        .pushNamed(AppRouteNames.typeTranslate, arguments: text);
   }
 
   Future<void> _saveText() async {
@@ -75,9 +86,7 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
       ),
     );
 
-    if (!mounted) {
-      return;
-    }
+    if (!mounted) return;
     if (didSave == true) {
       _showMessage('Scanned text saved to History.');
     }
@@ -277,7 +286,7 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
                           const SizedBox(width: 11),
                           Expanded(
                             child: Text(
-                              'You can edit the recognized text before copying or saving it.',
+                              'Edit the recognized text before translating, copying, or saving it.',
                               style: TextStyle(
                                 color: secondaryText,
                                 fontSize: 12,
@@ -288,7 +297,21 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: _translateText,
+                      icon: const Icon(Icons.translate_rounded),
+                      label: const Text('Translate Text'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF00AFA5),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
