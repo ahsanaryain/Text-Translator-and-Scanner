@@ -5,8 +5,6 @@ import 'package:flutter/services.dart';
 
 import '../models/saved_scan.dart';
 import '../widgets/app_navigation.dart';
-import '../widgets/auth_scope.dart';
-import 'saved_scan_form_screen.dart';
 
 class ScannedTextResultScreen extends StatefulWidget {
   const ScannedTextResultScreen({
@@ -58,38 +56,13 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
 
     FocusScope.of(context).unfocus();
 
-    await Navigator.of(context)
-        .pushNamed(AppRouteNames.typeTranslate, arguments: text);
-  }
-
-  Future<void> _saveText() async {
-    final text = _textController.text.trim();
-
-    if (text.isEmpty) {
-      _showMessage('There is no text to save.');
-      return;
-    }
-
-    final signedInUser = AuthScope.of(context).currentUser;
-    if (signedInUser == null) {
-      _showMessage('Please sign in again before saving scanned text.');
-      return;
-    }
-
-    final didSave = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (context) => SavedScanFormScreen(
-          uid: signedInUser.uid,
-          initialContent: text,
-          initialSource: widget.source,
-        ),
-      ),
+    await Navigator.of(context).pushNamed(
+      AppRouteNames.typeTranslate,
+      arguments: <String, Object?>{
+        'initialText': text,
+        'source': widget.source,
+      },
     );
-
-    if (!mounted) return;
-    if (didSave == true) {
-      _showMessage('Scanned text saved to History.');
-    }
   }
 
   void _showMessage(String message) {
@@ -115,23 +88,18 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
     final backgroundColor = isDark
         ? const Color(0xFF020617)
         : const Color(0xFFF4F9FF);
-
     final surfaceColor = isDark
         ? const Color(0xFF071A38)
         : const Color(0xFFFFFFFF);
-
     final primaryText = isDark
         ? const Color(0xFFF7FAFF)
         : const Color(0xFF08204A);
-
     final secondaryText = isDark
         ? const Color(0xFFB7C8E8)
         : const Color(0xFF55708F);
-
     final borderColor = isDark
         ? const Color(0xFF1D4A88)
         : const Color(0xFFD8E8FA);
-
     final inputColor = isDark
         ? const Color(0xFF0A234A)
         : const Color(0xFFF8FBFF);
@@ -156,9 +124,7 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
           elevation: 0,
           leading: IconButton(
             tooltip: 'Back',
-            onPressed: () {
-              Navigator.of(context).pop();
-            },
+            onPressed: () => Navigator.of(context).pop(),
             icon: Icon(Icons.arrow_back_rounded, color: primaryText),
           ),
           title: Text(
@@ -286,7 +252,9 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
                           const SizedBox(width: 11),
                           Expanded(
                             child: Text(
-                              'Edit the recognized text before translating, copying, or saving it.',
+                              'Edit recognized text before translating. '
+                                  'Completed translations are saved automatically '
+                                  'to History.',
                               style: TextStyle(
                                 color: secondaryText,
                                 fontSize: 12,
@@ -312,42 +280,18 @@ class _ScannedTextResultScreenState extends State<ScannedTextResultScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                            },
-                            icon: const Icon(Icons.document_scanner_outlined),
-                            label: const Text('Scan Again'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF087BFF),
-                              side: BorderSide(color: borderColor),
-                              padding: const EdgeInsets.symmetric(vertical: 15),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                          ),
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.document_scanner_outlined),
+                      label: const Text('Scan Again'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF087BFF),
+                        side: BorderSide(color: borderColor),
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: _saveText,
-                            icon: const Icon(Icons.bookmark_add_rounded),
-                            label: const Text('Save Text'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF087BFF),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 15),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),

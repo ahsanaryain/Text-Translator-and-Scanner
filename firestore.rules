@@ -8,6 +8,42 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    function validTranslationFields(data) {
+      return !data.keys().hasAny([
+          'translatedText',
+          'sourceLanguage',
+          'targetLanguage'
+        ])
+        || (
+          data.keys().hasAll([
+            'translatedText',
+            'sourceLanguage',
+            'targetLanguage'
+          ])
+          && data.translatedText is string
+          && data.translatedText.size() >= 1
+          && data.translatedText.size() <= 5000
+          && data.sourceLanguage in [
+            'English',
+            'Urdu',
+            'Arabic',
+            'Hindi',
+            'Spanish',
+            'French',
+            'German'
+          ]
+          && data.targetLanguage in [
+            'English',
+            'Urdu',
+            'Arabic',
+            'Hindi',
+            'Spanish',
+            'French',
+            'German'
+          ]
+        );
+    }
+
     function validSavedScan(data) {
       return data.keys().hasAll([
           'title',
@@ -33,7 +69,10 @@ service cloud.firestore {
           'source',
           'wordCount',
           'createdAt',
-          'updatedAt'
+          'updatedAt',
+          'translatedText',
+          'sourceLanguage',
+          'targetLanguage'
         ])
         && data.title is string
         && data.title.size() >= 2
@@ -42,7 +81,7 @@ service cloud.firestore {
         && data.normalizedTitle.size() >= 2
         && data.normalizedTitle.size() <= 50
         && data.content is string
-        && data.content.size() >= 3
+        && data.content.size() >= 1
         && data.content.size() <= 5000
         && data.category in ['study', 'work', 'personal', 'other']
         && data.priority is int
@@ -55,7 +94,8 @@ service cloud.firestore {
         && data.wordCount >= 1
         && data.wordCount <= 5000
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && validTranslationFields(data);
     }
 
     match /users/{userId}/saved_scans/{scanId} {

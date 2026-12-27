@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
+import '../services/translation_preferences.dart';
 import '../widgets/app_navigation.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -11,51 +13,130 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  static const List<String> _languages = [
-    'English',
-    'Urdu',
-    'Arabic',
-    'Hindi',
-    'Spanish',
-    'French',
-    'German',
-  ];
+  final TranslationPreferences _translationPreferences =
+      TranslationPreferences();
 
-  String _defaultSourceLanguage = 'English';
-  String _defaultTargetLanguage = 'Urdu';
-  String _appLanguage = 'English';
-  bool _saveToHistory = true;
-  bool _autoDetectLanguage = true;
+  late String _defaultSourceLanguage;
+  late String _defaultTargetLanguage;
+
+  bool _isLoadingDefaults = true;
+  bool _isSavingDefaults = false;
+
+  List<String> get _languages => TranslationPreferences.supportedLanguages;
+
+  @override
+  void initState() {
+    super.initState();
+    _defaultSourceLanguage = 'English';
+    _defaultTargetLanguage = 'Urdu';
+    _loadDefaults();
+  }
+
+  Future<void> _loadDefaults() async {
+    try {
+      final defaults = await _translationPreferences.loadDefaults();
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _defaultSourceLanguage = defaults.sourceLanguage;
+        _defaultTargetLanguage = defaults.targetLanguage;
+        _isLoadingDefaults = false;
+      });
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _isLoadingDefaults = false;
+      });
+
+      _showMessage(
+        'Could not load saved language preferences. Using English and Urdu.',
+      );
+    }
+  }
+
+  Future<void> _saveDefaultLanguages({
+    required String sourceLanguage,
+    required String targetLanguage,
+  }) async {
+    if (_isLoadingDefaults || _isSavingDefaults) {
+      return;
+    }
+
+    final previousSourceLanguage = _defaultSourceLanguage;
+    final previousTargetLanguage = _defaultTargetLanguage;
+
+    setState(() {
+      _defaultSourceLanguage = sourceLanguage;
+      _defaultTargetLanguage = targetLanguage;
+      _isSavingDefaults = true;
+    });
+
+    try {
+      await _translationPreferences.saveDefaults(
+        sourceLanguage: sourceLanguage,
+        targetLanguage: targetLanguage,
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      _showMessage('Default translation languages saved.');
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _defaultSourceLanguage = previousSourceLanguage;
+        _defaultTargetLanguage = previousTargetLanguage;
+      });
+
+      _showMessage('Could not save language preferences. Please try again.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSavingDefaults = false;
+        });
+      }
+    }
+  }
 
   void _swapDefaultLanguages() {
-    setState(() {
-      final previousSource = _defaultSourceLanguage;
-      _defaultSourceLanguage = _defaultTargetLanguage;
-      _defaultTargetLanguage = previousSource;
-    });
+    _saveDefaultLanguages(
+      sourceLanguage: _defaultTargetLanguage,
+      targetLanguage: _defaultSourceLanguage,
+    );
   }
 
   Future<void> _clearCache() async {
     final shouldClear = await showDialog<bool>(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Clear cache?'),
+          title: const Text('Clear temporary cache?'),
           content: const Text(
-            'Temporary scanned images and cached data will be removed when backend storage is connected.',
+            'This removes temporary files only. Your translations and History '
+            'entries will not be deleted.',
           ),
           actions: [
             TextButton(
               onPressed: () {
-                Navigator.of(context).pop(false);
+                Navigator.of(dialogContext).pop(false);
               },
               child: const Text('Cancel'),
             ),
             FilledButton(
               onPressed: () {
-                Navigator.of(context).pop(true);
+                Navigator.of(dialogContext).pop(true);
               },
-              child: const Text('Clear'),
+              child: const Text('Clear cache'),
             ),
           ],
         );
@@ -66,18 +147,128 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
 
-    _showMessage('Cache clearing will be connected in the backend phase.');
+    try {
+      final temporaryDirectory = await getTemporaryDirectory();
+
+      if (!await temporaryDirectory.exists()) {
+        if (mounted) {
+          _showMessage(
+            'Temporary cache is already empty. History was not affected.',
+          );
+        }
+        return;
+      }
+
+      var removedCount = 0;
+      var failedCount = 0;
+
+      await for (final entity in temporaryDirectory.list(followLinks: false)) {
+        try {
+          await entity.delete(recursive: true);
+          removedCount++;
+        } catch (_) {
+          failedCount++;
+        }
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      if (failedCount == 0 && removedCount == 0) {
+        _showMessage(
+          'Temporary cache is already empty. History was not affected.',
+        );
+      } else if (failedCount == 0) {
+        _showMessage('Temporary cache cleared. History was not affected.');
+      } else if (removedCount > 0) {
+        _showMessage(
+          'Some temporary files could not be removed. History was not affected.',
+        );
+      } else {
+        _showMessage(
+          'Could not clear temporary cache. History was not affected.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          'Could not clear temporary cache. History was not affected.',
+        );
+      }
+    }
   }
 
   void _openAboutApp() {
     Navigator.of(context).pushNamed(AppRouteNames.about);
   }
 
-  void _showHelpMessage() {
-    _showMessage('Help & Support will be connected later.');
+  void _openHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Help & Support'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  _HelpEntry(
+                    question: 'How do I translate scanned text?',
+                    answer:
+                        'Open Scan Text, take a photo or choose an image from '
+                        'Gallery, review the recognized text, then choose '
+                        'Translate.',
+                  ),
+                  _HelpEntry(
+                    question: 'Why can the first translation take longer?',
+                    answer:
+                        'The on-device translation model may need to download '
+                        'the selected language models the first time.',
+                  ),
+                  _HelpEntry(
+                    question: 'Where are completed translations saved?',
+                    answer:
+                        'Successful translations are saved to History when '
+                        'you are signed in with a verified account.',
+                  ),
+                  _HelpEntry(
+                    question: 'What does Clear Cache remove?',
+                    answer:
+                        'It removes temporary local files only. It does not '
+                        'delete your Firestore History entries.',
+                  ),
+                  _HelpEntry(
+                    question: 'How do I contact support?',
+                    answer:
+                        'This build has no official support email configured. '
+                        'Use the official contact channel provided by your '
+                        'course or project team.',
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+              },
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   void _showMessage(String message) {
+    if (!mounted) {
+      return;
+    }
+
     final messenger = ScaffoldMessenger.of(context);
 
     messenger
@@ -94,23 +285,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final backgroundColor = isDark
         ? const Color(0xFF020617)
         : const Color(0xFFF4F9FF);
-
     final surfaceColor = isDark
         ? const Color(0xFF071A38)
         : const Color(0xFFFFFFFF);
-
     final inputColor = isDark
         ? const Color(0xFF0A234A)
         : const Color(0xFFF8FBFF);
-
     final primaryText = isDark
         ? const Color(0xFFF7FAFF)
         : const Color(0xFF08204A);
-
     final secondaryText = isDark
         ? const Color(0xFFB7C8E8)
         : const Color(0xFF55708F);
-
     final borderColor = isDark
         ? const Color(0xFF1D4A88)
         : const Color(0xFFD8E8FA);
@@ -124,6 +310,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ? Brightness.light
           : Brightness.dark,
     );
+
+    final languageControlsEnabled = !_isLoadingDefaults && !_isSavingDefaults;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
@@ -201,6 +389,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
+                          if (_isLoadingDefaults || _isSavingDefaults) ...[
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                const SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFF00AFA5),
+                                  ),
+                                ),
+                                const SizedBox(width: 9),
+                                Text(
+                                  _isLoadingDefaults
+                                      ? 'Loading saved preferences...'
+                                      : 'Saving preferences...',
+                                  style: TextStyle(
+                                    color: secondaryText,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                           const SizedBox(height: 13),
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
@@ -214,10 +427,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   primaryText: primaryText,
                                   secondaryText: secondaryText,
                                   borderColor: borderColor,
+                                  enabled: languageControlsEnabled,
                                   onChanged: (language) {
-                                    setState(() {
-                                      _defaultSourceLanguage = language;
-                                    });
+                                    _saveDefaultLanguages(
+                                      sourceLanguage: language,
+                                      targetLanguage: _defaultTargetLanguage,
+                                    );
                                   },
                                 ),
                               ),
@@ -234,7 +449,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                   child: IconButton(
                                     tooltip: 'Swap languages',
-                                    onPressed: _swapDefaultLanguages,
+                                    onPressed: languageControlsEnabled
+                                        ? _swapDefaultLanguages
+                                        : null,
                                     icon: const Icon(
                                       Icons.swap_horiz_rounded,
                                       color: Color(0xFF00AFA5),
@@ -251,116 +468,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   primaryText: primaryText,
                                   secondaryText: secondaryText,
                                   borderColor: borderColor,
+                                  enabled: languageControlsEnabled,
                                   onChanged: (language) {
-                                    setState(() {
-                                      _defaultTargetLanguage = language;
-                                    });
+                                    _saveDefaultLanguages(
+                                      sourceLanguage: _defaultSourceLanguage,
+                                      targetLanguage: language,
+                                    );
                                   },
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 18),
-                          Divider(color: borderColor, height: 1),
-                          SwitchListTile.adaptive(
-                            contentPadding: EdgeInsets.zero,
-                            activeTrackColor: const Color(0xFF00AFA5),
-                            title: Text(
-                              'Auto-detect language',
-                              style: TextStyle(
-                                color: primaryText,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Changes are saved automatically and used when '
+                            'you start a new translation.',
+                            style: TextStyle(
+                              color: secondaryText,
+                              fontSize: 12,
+                              height: 1.4,
                             ),
-                            subtitle: Text(
-                              'Detect the source language automatically.',
-                              style: TextStyle(
-                                color: secondaryText,
-                                fontSize: 12,
-                              ),
-                            ),
-                            value: _autoDetectLanguage,
-                            onChanged: (value) {
-                              setState(() {
-                                _autoDetectLanguage = value;
-                              });
-                            },
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 26),
                     _SettingsSectionHeader(
-                      icon: Icons.language_rounded,
-                      title: 'Application',
+                      icon: Icons.history_rounded,
+                      title: 'History',
                       description:
-                          'Control the language and behavior of the app.',
+                          'Successful translations are added automatically.',
                       primaryText: primaryText,
                       secondaryText: secondaryText,
                     ),
                     const SizedBox(height: 12),
                     Container(
-                      padding: const EdgeInsets.all(18),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: surfaceColor,
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(18),
                         border: Border.all(color: borderColor),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x1000235A),
-                            blurRadius: 18,
-                            offset: Offset(0, 7),
-                          ),
-                        ],
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _LanguageDropdown(
-                            label: 'App Language',
-                            value: _appLanguage,
-                            languages: _languages,
-                            inputColor: inputColor,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                            borderColor: borderColor,
-                            onChanged: (language) {
-                              setState(() {
-                                _appLanguage = language;
-                              });
-
-                              _showMessage(
-                                'App localization will be connected later.',
-                              );
-                            },
+                          const Icon(
+                            Icons.cloud_done_outlined,
+                            color: Color(0xFF00AFA5),
                           ),
-                          const SizedBox(height: 12),
-                          Divider(color: borderColor, height: 1),
-                          SwitchListTile.adaptive(
-                            contentPadding: EdgeInsets.zero,
-                            activeTrackColor: const Color(0xFF087BFF),
-                            title: Text(
-                              'Save results to History',
-                              style: TextStyle(
-                                color: primaryText,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
-                              'Automatically save scans and translations.',
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Text(
+                              'Completed translations are saved to History '
+                              'when you are signed in. This behavior is always '
+                              'on; there is no setting that disables it.',
                               style: TextStyle(
                                 color: secondaryText,
-                                fontSize: 12,
+                                fontSize: 13,
+                                height: 1.45,
                               ),
                             ),
-                            value: _saveToHistory,
-                            onChanged: (value) {
-                              setState(() {
-                                _saveToHistory = value;
-                              });
-                            },
                           ),
                         ],
                       ),
@@ -370,7 +537,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.tune_rounded,
                       title: 'More Options',
                       description:
-                          'Manage storage and learn more about the app.',
+                          'Manage temporary storage and learn about the app.',
                       primaryText: primaryText,
                       secondaryText: secondaryText,
                     ),
@@ -394,7 +561,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: Icons.cleaning_services_outlined,
                             iconColor: const Color(0xFF087BFF),
                             title: 'Clear Cache',
-                            subtitle: 'Free up temporary storage space',
+                            subtitle: 'Remove temporary files; keep History',
                             primaryText: primaryText,
                             secondaryText: secondaryText,
                             onTap: _clearCache,
@@ -404,8 +571,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: Icons.info_outline_rounded,
                             iconColor: const Color(0xFF00AFA5),
                             title: 'About App',
-                            subtitle:
-                                'Version, privacy, terms and contact details',
+                            subtitle: 'Version, Privacy Policy and Terms',
                             primaryText: primaryText,
                             secondaryText: secondaryText,
                             onTap: _openAboutApp,
@@ -414,11 +580,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _SettingsActionTile(
                             icon: Icons.help_outline_rounded,
                             iconColor: const Color(0xFFFF9F1C),
-                            title: 'Help & Support',
-                            subtitle: 'Get assistance with the application',
+                            title: 'Help & FAQ',
+                            subtitle: 'Answers to common questions',
                             primaryText: primaryText,
                             secondaryText: secondaryText,
-                            onTap: _showHelpMessage,
+                            onTap: _openHelp,
                           ),
                         ],
                       ),
@@ -505,6 +671,7 @@ class _LanguageDropdown extends StatelessWidget {
     required this.primaryText,
     required this.secondaryText,
     required this.borderColor,
+    required this.enabled,
     required this.onChanged,
   });
 
@@ -515,6 +682,7 @@ class _LanguageDropdown extends StatelessWidget {
   final Color primaryText;
   final Color secondaryText;
   final Color borderColor;
+  final bool enabled;
   final ValueChanged<String> onChanged;
 
   @override
@@ -560,11 +728,13 @@ class _LanguageDropdown extends StatelessWidget {
                   child: Text(language, overflow: TextOverflow.ellipsis),
                 );
               }).toList(),
-              onChanged: (language) {
-                if (language != null) {
-                  onChanged(language);
-                }
-              },
+              onChanged: enabled
+                  ? (language) {
+                      if (language != null) {
+                        onChanged(language);
+                      }
+                    }
+                  : null,
             ),
           ),
         ),
@@ -622,6 +792,39 @@ class _SettingsActionTile extends StatelessWidget {
         Icons.arrow_forward_ios_rounded,
         color: secondaryText,
         size: 15,
+      ),
+    );
+  }
+}
+
+class _HelpEntry extends StatelessWidget {
+  const _HelpEntry({required this.question, required this.answer});
+
+  final String question;
+  final String answer;
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = Theme.of(context).colorScheme.onSurface;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            question,
+            style: TextStyle(color: textColor, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            answer,
+            style: TextStyle(
+              color: textColor.withValues(alpha: 0.75),
+              height: 1.4,
+            ),
+          ),
+        ],
       ),
     );
   }

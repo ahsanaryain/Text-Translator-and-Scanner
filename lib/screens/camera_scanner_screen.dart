@@ -2,6 +2,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/saved_scan.dart';
 import 'scanned_text_result_screen.dart';
@@ -16,6 +17,7 @@ class CameraScannerScreen extends StatefulWidget {
 class _CameraScannerScreenState extends State<CameraScannerScreen>
     with WidgetsBindingObserver {
   final List<CameraDescription> _cameras = [];
+  final ImagePicker _imagePicker = ImagePicker();
 
   late final TextRecognizer _textRecognizer;
 
@@ -23,14 +25,13 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
   CameraDescription? _activeCamera;
 
   bool _isInitializing = true;
-  bool _isCapturing = false;
+  bool _isProcessingImage = false;
   String? _errorMessage;
 
   FlashMode _flashMode = FlashMode.off;
 
   bool get _cameraReady {
     final controller = _cameraController;
-
     return controller != null && controller.value.isInitialized;
   }
 
@@ -51,6 +52,13 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
         state == AppLifecycleState.detached) {
       final controller = _cameraController;
       _cameraController = null;
+
+      if (mounted && state != AppLifecycleState.detached) {
+        setState(() {
+          _isInitializing = _activeCamera != null;
+        });
+      }
+
       controller?.dispose();
       return;
     }
@@ -71,7 +79,12 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
     try {
       final cameras = await availableCameras();
 
+      if (!mounted) {
+        return;
+      }
+
       if (cameras.isEmpty) {
+        _cameras.clear();
         _setError('No camera was found on this device.');
         return;
       }
@@ -105,14 +118,16 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
       await previousController.dispose();
     }
 
-    if (mounted) {
-      setState(() {
-        _activeCamera = camera;
-        _isInitializing = true;
-        _errorMessage = null;
-        _flashMode = FlashMode.off;
-      });
+    if (!mounted) {
+      return;
     }
+
+    setState(() {
+      _activeCamera = camera;
+      _isInitializing = true;
+      _errorMessage = null;
+      _flashMode = FlashMode.off;
+    });
 
     final controller = CameraController(
       camera,
@@ -123,7 +138,13 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
 
     try {
       await controller.initialize();
-      await controller.setFlashMode(FlashMode.off);
+
+      // Flash support is optional; the camera preview can still work without it.
+      try {
+        await controller.setFlashMode(FlashMode.off);
+      } on CameraException {
+        // Keep the camera usable when this camera has no flash.
+      }
 
       if (!mounted) {
         await controller.dispose();
@@ -172,7 +193,9 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
   Future<void> _toggleFlash() async {
     final controller = _cameraController;
 
-    if (controller == null || !controller.value.isInitialized) {
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        _isProcessingImage) {
       return;
     }
 
@@ -196,17 +219,18 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
   }
 
   Future<void> _switchCamera() async {
-    if (_cameras.length < 2 || _isInitializing) {
+    if (_cameras.length < 2 || _isInitializing || _isProcessingImage) {
       _showMessage('Another camera is not available.');
       return;
     }
 
-    final currentCamera = _activeCamera;
     final currentIndex = _cameras.indexWhere(
-      (camera) => camera.name == currentCamera?.name,
+      (camera) => camera.name == _activeCamera?.name,
     );
 
-    final nextIndex = (currentIndex + 1) % _cameras.length;
+    final nextIndex = currentIndex < 0
+        ? 0
+        : (currentIndex + 1) % _cameras.length;
 
     await _initializeCamera(_cameras[nextIndex]);
   }
@@ -214,39 +238,22 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
   Future<void> _captureImage() async {
     final controller = _cameraController;
 
-    if (controller == null || !controller.value.isInitialized || _isCapturing) {
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        _isProcessingImage) {
       return;
     }
 
     setState(() {
-      _isCapturing = true;
+      _isProcessingImage = true;
     });
 
     try {
       final capturedImage = await controller.takePicture();
 
-      final inputImage = InputImage.fromFilePath(capturedImage.path);
-
-      final recognizedText = await _textRecognizer.processImage(inputImage);
-
-      if (!mounted) {
-        return;
-      }
-
-      setState(() {
-        _isCapturing = false;
-      });
-
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (context) {
-            return ScannedTextResultScreen(
-              imagePath: capturedImage.path,
-              recognizedText: recognizedText.text,
-              source: SavedScanSource.camera,
-            );
-          },
-        ),
+      await _recognizeImageAndOpen(
+        imagePath: capturedImage.path,
+        source: SavedScanSource.camera,
       );
     } on CameraException {
       _showMessage('Could not capture the image. Please try again.');
@@ -255,16 +262,80 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
         'Text recognition failed. Capture a clear image and try again.',
       );
     } finally {
-      if (mounted && _isCapturing) {
+      if (mounted) {
         setState(() {
-          _isCapturing = false;
+          _isProcessingImage = false;
         });
       }
     }
   }
 
-  void _openGalleryPlaceholder() {
-    _showMessage('Gallery scanning will be added next.');
+  Future<void> _pickImageFromGallery() async {
+    if (_isProcessingImage) {
+      return;
+    }
+
+    setState(() {
+      _isProcessingImage = true;
+    });
+
+    try {
+      final selectedImage = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+      );
+
+      if (selectedImage == null) {
+        return;
+      }
+
+      await _recognizeImageAndOpen(
+        imagePath: selectedImage.path,
+        source: SavedScanSource.gallery,
+      );
+    } on PlatformException catch (error) {
+      final detail = error.message?.trim();
+
+      _showMessage(
+        detail == null || detail.isEmpty
+            ? 'Unable to access the gallery. Check photo permissions and try again.'
+            : 'Unable to access the gallery: $detail',
+      );
+    } catch (_) {
+      _showMessage(
+        'Text recognition failed. Choose a clear image and try again.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isProcessingImage = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _recognizeImageAndOpen({
+    required String imagePath,
+    required SavedScanSource source,
+  }) async {
+    final recognizedText = await _textRecognizer.processImage(
+      InputImage.fromFilePath(imagePath),
+    );
+
+    if (!mounted) {
+      return;
+    }
+
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) {
+          return ScannedTextResultScreen(
+            imagePath: imagePath,
+            recognizedText: recognizedText.text,
+            source: source,
+          );
+        },
+      ),
+    );
   }
 
   void _showMessage(String message) {
@@ -371,51 +442,70 @@ class _CameraScannerScreenState extends State<CameraScannerScreen>
                             ),
                           ),
                         ),
-                        _CameraControlButton(
-                          icon: _flashMode == FlashMode.off
-                              ? Icons.flash_off_rounded
-                              : Icons.flash_on_rounded,
-                          tooltip: 'Flash',
-                          onTap: _toggleFlash,
-                        ),
+                        if (_cameraReady)
+                          _CameraControlButton(
+                            icon: _flashMode == FlashMode.off
+                                ? Icons.flash_off_rounded
+                                : Icons.flash_on_rounded,
+                            tooltip: 'Flash',
+                            onTap: _toggleFlash,
+                          )
+                        else
+                          const SizedBox(width: 48, height: 48),
                       ],
                     ),
                   ),
                   const Spacer(),
-                  if (_cameraReady)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 22,
-                          vertical: 16,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0x99020617),
-                          borderRadius: BorderRadius.circular(30),
-                          border: Border.all(color: const Color(0x33FFFFFF)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _CameraControlButton(
-                              icon: Icons.image_rounded,
-                              tooltip: 'Gallery',
-                              onTap: _openGalleryPlaceholder,
-                            ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 16,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0x99020617),
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(color: const Color(0x33FFFFFF)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _CameraControlButton(
+                            icon: Icons.image_rounded,
+                            tooltip: 'Choose from gallery',
+                            onTap: _pickImageFromGallery,
+                          ),
+                          if (_cameraReady)
                             _CaptureButton(
-                              isCapturing: _isCapturing,
+                              isCapturing: _isProcessingImage,
                               onTap: _captureImage,
-                            ),
+                            )
+                          else if (_isInitializing)
+                            const SizedBox(
+                              width: 76,
+                              height: 76,
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: Color(0xFF42D8FF),
+                                ),
+                              ),
+                            )
+                          else
                             _CameraControlButton(
-                              icon: Icons.flip_camera_android_rounded,
-                              tooltip: 'Switch camera',
-                              onTap: _switchCamera,
+                              icon: Icons.refresh_rounded,
+                              tooltip: 'Retry camera',
+                              onTap: _loadCameras,
                             ),
-                          ],
-                        ),
+                          _CameraControlButton(
+                            icon: Icons.flip_camera_android_rounded,
+                            tooltip: 'Switch camera',
+                            onTap: _switchCamera,
+                          ),
+                        ],
                       ),
                     ),
+                  ),
                 ],
               ),
             ),
@@ -467,9 +557,7 @@ class _ScanGuide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final availableWidth = MediaQuery.of(context).size.width * 0.82;
-
     final frameWidth = availableWidth > 360 ? 360.0 : availableWidth;
-
     final frameHeight = frameWidth * 0.66;
 
     return IgnorePointer(

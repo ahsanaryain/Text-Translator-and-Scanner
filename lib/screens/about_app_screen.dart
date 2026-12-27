@@ -4,38 +4,118 @@ import 'package:flutter/services.dart';
 class AboutAppScreen extends StatelessWidget {
   const AboutAppScreen({super.key});
 
-  void _showInformation(
-    BuildContext context, {
-    required String title,
-    required String message,
-  }) {
-    showDialog<void>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            FilledButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-              },
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
+  static const List<_LegalSection> _privacySections = [
+    _LegalSection(
+      title: 'Account information',
+      body:
+      'When you create an account, Firebase Authentication handles your '
+          'name, email address, password sign-in and email-verification status. '
+          'Your password is not saved in the app’s History records.',
+    ),
+    _LegalSection(
+      title: 'Scans and translations',
+      body:
+      'Camera and gallery images are processed on the device for text '
+          'recognition; image files are not uploaded to the app’s Firestore '
+          'History. After a translation completes, the original text, '
+          'translated text, selected languages and record timestamps are saved '
+          'to your Firebase Firestore History under your account.',
+    ),
+    _LegalSection(
+      title: 'On-device processing',
+      body:
+      'Text recognition and translation use on-device Google ML Kit. The '
+          'first translation for a language may download a language model. '
+          'Images can remain temporarily in the device app cache; Clear Cache '
+          'in Settings removes temporary cache files.',
+    ),
+    _LegalSection(
+      title: 'Access and deletion',
+      body:
+      'Firestore security rules restrict History access to the signed-in '
+          'user’s own UID and require a verified email. You can delete an '
+          'individual History item from the History screen. This app currently '
+          'does not provide an in-app account-deletion control.',
+    ),
+    _LegalSection(
+      title: 'Third-party services',
+      body:
+      'Firebase Authentication and Cloud Firestore provide account and '
+          'History storage. Google ML Kit provides on-device text recognition '
+          'and translation. Their services may process technical information '
+          'needed to provide these features.',
+    ),
+    _LegalSection(
+      title: 'Important',
+      body:
+      'This notice describes the current app behavior for a student '
+          'project. Review it with your instructor or project owner before '
+          'publishing the app as a public product.',
+    ),
+  ];
+
+  static const List<_LegalSection> _termsSections = [
+    _LegalSection(
+      title: 'Using the app',
+      body:
+      'Text Translator and Scanner is provided as a utility for scanning '
+          'text, translating text on-device and reviewing translation History. '
+          'Use the app lawfully and only with text or images you have permission '
+          'to process.',
+    ),
+    _LegalSection(
+      title: 'OCR and translation accuracy',
+      body:
+      'Text recognition and machine translation may contain errors, omit '
+          'content or produce an incomplete result. Review the recognized text '
+          'and verify important translations independently. Do not rely on the '
+          'app for medical, legal, financial, emergency or other critical '
+          'decisions.',
+    ),
+    _LegalSection(
+      title: 'Your content and History',
+      body:
+      'You are responsible for the content you scan or type. Completed '
+          'translations are saved automatically to your private Firebase '
+          'History. You may delete individual History records in the app.',
+    ),
+    _LegalSection(
+      title: 'Availability and models',
+      body:
+      'Camera access, internet access for the first language-model download, '
+          'device compatibility and Firebase availability may affect features. '
+          'The app is provided for educational use and is not guaranteed to be '
+          'available or error-free at all times.',
+    ),
+    _LegalSection(
+      title: 'Respect others’ rights',
+      body:
+      'Do not scan, store or translate material unless you have the right '
+          'or permission to do so. Do not use the app to violate another '
+          'person’s privacy or applicable law.',
+    ),
+    _LegalSection(
+      title: 'Project status',
+      body:
+      'This app is a student project. These terms are general information, '
+          'not legal advice. A public release may require terms reviewed and '
+          'approved by the project owner.',
+    ),
+  ];
+
+  void _openDocument(
+      BuildContext context, {
+        required String title,
+        required List<_LegalSection> sections,
+      }) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _LegalDocumentScreen(
+          title: title,
+          sections: sections,
+        ),
+      ),
     );
-  }
-
-  void _showMessage(BuildContext context, String message) {
-    final messenger = ScaffoldMessenger.of(context);
-
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
   }
 
   @override
@@ -45,19 +125,15 @@ class AboutAppScreen extends StatelessWidget {
     final backgroundColor = isDark
         ? const Color(0xFF020617)
         : const Color(0xFFF4F9FF);
-
     final surfaceColor = isDark
         ? const Color(0xFF071A38)
         : const Color(0xFFFFFFFF);
-
     final primaryText = isDark
         ? const Color(0xFFF7FAFF)
         : const Color(0xFF08204A);
-
     final secondaryText = isDark
         ? const Color(0xFFB7C8E8)
         : const Color(0xFF55708F);
-
     final borderColor = isDark
         ? const Color(0xFF1D4A88)
         : const Color(0xFFD8E8FA);
@@ -83,9 +159,7 @@ class AboutAppScreen extends StatelessWidget {
           centerTitle: true,
           leading: IconButton(
             tooltip: 'Back',
-            onPressed: () {
-              Navigator.of(context).maybePop();
-            },
+            onPressed: () => Navigator.of(context).maybePop(),
             icon: Icon(Icons.arrow_back_rounded, color: primaryText),
           ),
           title: Text(
@@ -145,11 +219,11 @@ class AboutAppScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 9),
-                    Text(
+                    const Text(
                       'Scan • Translate • Understand',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: const Color(0xFF087BFF),
+                        color: Color(0xFF087BFF),
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
@@ -170,7 +244,9 @@ class AboutAppScreen extends StatelessWidget {
                         ],
                       ),
                       child: Text(
-                        'A simple and powerful app to scan, translate and understand text in multiple languages.',
+                        'Scan text from an image, review it, translate it '
+                            'on-device and revisit completed translations in '
+                            'History.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: secondaryText,
@@ -207,8 +283,8 @@ class AboutAppScreen extends StatelessWidget {
                         const SizedBox(width: 10),
                         Expanded(
                           child: _FeatureCard(
-                            icon: Icons.lightbulb_outline_rounded,
-                            label: 'Understand',
+                            icon: Icons.history_rounded,
+                            label: 'History',
                             color: const Color(0xFFFF9F1C),
                             primaryText: primaryText,
                             surfaceColor: surfaceColor,
@@ -247,13 +323,11 @@ class AboutAppScreen extends StatelessWidget {
                             title: 'Terms of Service',
                             primaryText: primaryText,
                             secondaryText: secondaryText,
-                            onTap: () {
-                              _showInformation(
-                                context,
-                                title: 'Terms of Service',
-                                message: 'Terms of Service content will be finalized before the application is published.',
-                              );
-                            },
+                            onTap: () => _openDocument(
+                              context,
+                              title: 'Terms of Service',
+                              sections: _termsSections,
+                            ),
                           ),
                           Divider(color: borderColor, height: 1, indent: 64),
                           _AboutActionTile(
@@ -261,26 +335,11 @@ class AboutAppScreen extends StatelessWidget {
                             title: 'Privacy Policy',
                             primaryText: primaryText,
                             secondaryText: secondaryText,
-                            onTap: () {
-                              _showInformation(
-                                context,
-                                title: 'Privacy Policy',
-                                message: 'Privacy Policy content will be finalized before the application is published.',
-                              );
-                            },
-                          ),
-                          Divider(color: borderColor, height: 1, indent: 64),
-                          _AboutActionTile(
-                            icon: Icons.mail_outline_rounded,
-                            title: 'Contact Us',
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                            onTap: () {
-                              _showMessage(
-                                context,
-                                'Contact support will be connected later.',
-                              );
-                            },
+                            onTap: () => _openDocument(
+                              context,
+                              title: 'Privacy Policy',
+                              sections: _privacySections,
+                            ),
                           ),
                         ],
                       ),
@@ -322,6 +381,72 @@ class AboutAppScreen extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LegalSection {
+  const _LegalSection({required this.title, required this.body});
+
+  final String title;
+  final String body;
+}
+
+class _LegalDocumentScreen extends StatelessWidget {
+  const _LegalDocumentScreen({
+    required this.title,
+    required this.sections,
+  });
+
+  final String title;
+  final List<_LegalSection> sections;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title),
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              title,
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Text Translator and Scanner · Student project information',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 20),
+            for (final section in sections) ...[
+              Text(
+                section.title,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                section.body,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  height: 1.55,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 18),
+            ],
+          ],
         ),
       ),
     );

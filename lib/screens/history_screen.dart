@@ -4,7 +4,6 @@ import '../models/saved_scan.dart';
 import '../services/saved_scan_repository.dart';
 import '../widgets/app_navigation.dart';
 import '../widgets/auth_scope.dart';
-import 'saved_scan_form_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -26,8 +25,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final uid = AuthScope.of(context).currentUser?.uid;
 
+    final uid = AuthScope.of(context).currentUser?.uid;
     if (uid != _uid) {
       _uid = uid;
       _recordsStream = uid == null ? null : _repository.watchForUser(uid);
@@ -40,32 +39,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
     super.dispose();
   }
 
-  Future<void> _openForm({
-    SavedScan? record,
-    String? initialContent,
-    SavedScanSource source = SavedScanSource.typed,
-  }) async {
+  Future<void> _openTranslation(SavedScan record) async {
     final uid = AuthScope.of(context).currentUser?.uid ?? _uid;
     if (uid == null) {
-      _showMessage('Please sign in again to manage saved scans.');
+      _showMessage('Please sign in again to open History.');
       return;
     }
 
-    final didSave = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (context) => SavedScanFormScreen(
-          uid: uid,
-          record: record,
-          initialContent: initialContent,
-          initialSource: source,
-        ),
-      ),
+    await Navigator.of(context).pushNamed(
+      AppRouteNames.typeTranslate,
+      arguments: record,
     );
-
-    if (!mounted || didSave != true) {
-      return;
-    }
-    _showMessage(record == null ? 'Saved scan added.' : 'Saved scan updated.');
   }
 
   Future<void> _confirmDelete(SavedScan record) async {
@@ -74,7 +58,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           icon: const Icon(Icons.delete_outline_rounded),
-          title: const Text('Delete saved scan?'),
+          title: const Text('Delete history item?'),
           content: Text(
             '“${record.title}” will be permanently removed from your History.',
           ),
@@ -98,15 +82,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     final uid = AuthScope.of(context).currentUser?.uid ?? _uid;
     if (uid == null) {
-      _showMessage('Please sign in again to delete this saved scan.');
+      _showMessage('Please sign in again to delete this History item.');
       return;
     }
 
     setState(() => _deletingIds.add(record.id));
+
     try {
       await _repository.delete(uid, record.id);
       if (mounted) {
-        _showMessage('Saved scan deleted.');
+        _showMessage('History item deleted.');
       }
     } catch (error) {
       if (mounted) {
@@ -122,27 +107,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
   List<SavedScan> _applyFilters(List<SavedScan> records) {
     final query = _searchController.text.trim().toLowerCase();
 
-    return records
-        .where((record) {
-          final matchesQuery =
-              query.isEmpty ||
+    return records.where((record) {
+      final matchesQuery =
+          query.isEmpty ||
               record.title.toLowerCase().contains(query) ||
-              record.content.toLowerCase().contains(query);
-          final matchesCategory =
-              _categoryFilter == null || record.category == _categoryFilter;
-          final matchesStatus =
-              _statusFilter == null || record.status == _statusFilter;
+              record.content.toLowerCase().contains(query) ||
+              (record.translatedText?.toLowerCase().contains(query) ?? false) ||
+              (record.sourceLanguage?.toLowerCase().contains(query) ?? false) ||
+              (record.targetLanguage?.toLowerCase().contains(query) ?? false);
 
-          return matchesQuery && matchesCategory && matchesStatus;
-        })
-        .toList(growable: false);
+      final matchesCategory =
+          _categoryFilter == null || record.category == _categoryFilter;
+
+      final matchesStatus =
+          _statusFilter == null || record.status == _statusFilter;
+
+      return matchesQuery && matchesCategory && matchesStatus;
+    }).toList(growable: false);
   }
 
   void _retryStream() {
     final uid = _uid;
-    if (uid == null) {
-      return;
-    }
+    if (uid == null) return;
+
     setState(() {
       _recordsStream = _repository.watchForUser(uid);
     });
@@ -150,6 +137,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   void _showMessage(String message) {
     final messenger = ScaffoldMessenger.of(context);
+
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -172,16 +160,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ),
               const SizedBox(width: 8),
               ...SavedScanCategory.values.map(
-                (category) => Padding(
+                    (category) => Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
                     label: Text(category.label),
                     selected: _categoryFilter == category,
-                    onSelected: (_) => setState(() {
-                      _categoryFilter = _categoryFilter == category
-                          ? null
-                          : category;
-                    }),
+                    onSelected: (_) {
+                      setState(() {
+                        _categoryFilter = _categoryFilter == category
+                            ? null
+                            : category;
+                      });
+                    },
                   ),
                 ),
               ),
@@ -198,12 +188,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
               onSelected: (_) => setState(() => _statusFilter = null),
             ),
             ...SavedScanStatus.values.map(
-              (status) => ChoiceChip(
+                  (status) => ChoiceChip(
                 label: Text(status.label),
                 selected: _statusFilter == status,
-                onSelected: (_) => setState(() {
-                  _statusFilter = _statusFilter == status ? null : status;
-                }),
+                onSelected: (_) {
+                  setState(() {
+                    _statusFilter =
+                    _statusFilter == status ? null : status;
+                  });
+                },
               ),
             ),
           ],
@@ -217,7 +210,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       return const _HistoryStatePanel(
         icon: Icons.lock_outline_rounded,
         title: 'Sign in required',
-        message: 'Sign in to view and manage your private saved scans.',
+        message: 'Sign in to view your private translation History.',
       );
     }
 
@@ -227,7 +220,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         if (snapshot.hasError) {
           return _HistoryStatePanel(
             icon: Icons.cloud_off_rounded,
-            title: 'Could not load saved scans',
+            title: 'Could not load History',
             message: SavedScanRepository.friendlyMessage(snapshot.error!),
             action: FilledButton.tonalIcon(
               onPressed: _retryStream,
@@ -243,15 +236,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
         final records = snapshot.data!;
         if (records.isEmpty) {
-          return _HistoryStatePanel(
-            icon: Icons.bookmarks_outlined,
-            title: 'No saved scans yet',
-            message: 'Save recognized text from a scan, or add a record to get started.',
-            action: FilledButton.icon(
-              onPressed: () => _openForm(),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add saved scan'),
-            ),
+          return const _HistoryStatePanel(
+            icon: Icons.history_rounded,
+            title: 'No History yet',
+            message:
+            'Completed translations will appear here automatically. '
+                'Tap a History item to translate it again.',
           );
         }
 
@@ -260,7 +250,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           return const _HistoryStatePanel(
             icon: Icons.search_off_rounded,
             title: 'No matching records',
-            message: 'Try another search term or change the selected filters.',
+            message: 'Try another search or change the selected filters.',
           );
         }
 
@@ -270,10 +260,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
           separatorBuilder: (context, index) => const SizedBox(height: 12),
           itemBuilder: (context, index) {
             final record = visibleRecords[index];
-            return _SavedScanCard(
+
+            return _HistoryCard(
               record: record,
               isDeleting: _deletingIds.contains(record.id),
-              onTap: () => _openForm(record: record),
+              onTap: () => _openTranslation(record),
               onDelete: () => _confirmDelete(record),
             );
           },
@@ -291,15 +282,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         currentDestination: AppDestination.history,
       ),
       appBar: AppBar(
-        title: const Text('Saved Scans'),
-        actions: [
-          IconButton(
-            tooltip: 'Add saved scan',
-            onPressed: () => _openForm(),
-            icon: const Icon(Icons.add_rounded),
-          ),
-          const SizedBox(width: 6),
-        ],
+        title: const Text('History'),
       ),
       body: SafeArea(
         child: Column(
@@ -312,18 +295,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 onChanged: (_) => setState(() {}),
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: 'Search title or scanned text',
+                  hintText: 'Search text or language',
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: _searchController.text.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: 'Clear search',
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() {});
-                          },
-                          icon: const Icon(Icons.close_rounded),
-                        ),
+                    tooltip: 'Clear search',
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() {});
+                    },
+                    icon: const Icon(Icons.close_rounded),
+                  ),
                   filled: true,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -342,16 +325,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Your records update live from Firestore',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: colors.onSurfaceVariant),
+                      'Translations are saved automatically',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                   ),
                   if (_uid != null)
                     Text(
                       _searchController.text.isEmpty &&
-                              _categoryFilter == null &&
-                              _statusFilter == null
+                          _categoryFilter == null &&
+                          _statusFilter == null
                           ? 'Newest first'
                           : 'Filtered',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -366,11 +350,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add saved scan'),
-      ),
       bottomNavigationBar: const AppBottomNavigationBar(
         currentDestination: AppDestination.history,
       ),
@@ -378,8 +357,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 }
 
-class _SavedScanCard extends StatelessWidget {
-  const _SavedScanCard({
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({
     required this.record,
     required this.isDeleting,
     required this.onTap,
@@ -394,6 +373,10 @@ class _SavedScanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+
+    final subtitle = record.hasTranslation
+        ? '${record.sourceLanguage} → ${record.targetLanguage}'
+        : '${record.category.label} · ${record.source.label}';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -412,7 +395,9 @@ class _SavedScanCard extends StatelessWidget {
                     backgroundColor: colors.primaryContainer,
                     foregroundColor: colors.onPrimaryContainer,
                     child: Icon(
-                      record.source == SavedScanSource.typed
+                      record.hasTranslation
+                          ? Icons.translate_rounded
+                          : record.source == SavedScanSource.typed
                           ? Icons.text_fields_rounded
                           : Icons.document_scanner_outlined,
                     ),
@@ -431,11 +416,12 @@ class _SavedScanCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${record.category.label} · ${record.source.label} · ${record.status.label}',
+                          subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: colors.onSurfaceVariant),
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -446,26 +432,56 @@ class _SavedScanCard extends StatelessWidget {
                       child: Icon(Icons.star_rounded, color: colors.tertiary),
                     ),
                   IconButton(
-                    tooltip: 'Delete saved scan',
+                    tooltip: 'Delete History item',
                     onPressed: isDeleting ? null : onDelete,
                     icon: isDeleting
                         ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                         : const Icon(Icons.delete_outline_rounded),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
               Text(
+                'Original',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
                 record.content,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(height: 1.45, color: colors.onSurfaceVariant),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  height: 1.45,
+                  color: colors.onSurfaceVariant,
+                ),
               ),
+              if (record.hasTranslation) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Translation',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  record.translatedText!,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    height: 1.45,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
               const SizedBox(height: 13),
               Wrap(
                 spacing: 8,
@@ -484,6 +500,14 @@ class _SavedScanCard extends StatelessWidget {
                     label: _formatTimestamp(record.updatedAt),
                   ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Tap to translate again',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
           ),
@@ -562,17 +586,23 @@ class _HistoryStatePanel extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: colors.onSurfaceVariant, height: 1.45),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  height: 1.45,
+                ),
               ),
-              if (action != null) ...[const SizedBox(height: 20), action!],
+              if (action != null) ...[
+                const SizedBox(height: 20),
+                action!,
+              ],
             ],
           ),
         ),

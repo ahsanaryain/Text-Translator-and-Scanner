@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'models/saved_scan.dart';
 import 'screens/about_app_screen.dart';
 import 'screens/auth/auth_gate.dart';
 import 'screens/history_screen.dart';
@@ -58,6 +59,22 @@ Future<void> _activateAppCheck() async {
   }
 }
 
+SavedScanSource _savedScanSourceFrom(Object? value) {
+  if (value is SavedScanSource) {
+    return value;
+  }
+
+  if (value is String) {
+    for (final source in SavedScanSource.values) {
+      if (source.name == value) {
+        return source;
+      }
+    }
+  }
+
+  return SavedScanSource.typed;
+}
+
 class TextTranslatorScannerApp extends StatelessWidget {
   const TextTranslatorScannerApp({required this.authService, super.key});
 
@@ -85,9 +102,26 @@ class TextTranslatorScannerApp extends StatelessWidget {
           },
           AppRouteNames.typeTranslate: (context) {
             final arguments = ModalRoute.of(context)?.settings.arguments;
-            final initialText = arguments is String ? arguments : null;
 
-            return TypeTranslateScreen(initialText: initialText);
+            if (arguments is SavedScan) {
+              return TypeTranslateScreen(
+                initialText: arguments.content,
+                historyRecord: arguments,
+                initialSource: arguments.source,
+              );
+            }
+
+            if (arguments is Map<String, Object?>) {
+              final initialText = arguments['initialText'];
+              return TypeTranslateScreen(
+                initialText: initialText is String ? initialText : null,
+                initialSource: _savedScanSourceFrom(arguments['source']),
+              );
+            }
+
+            return TypeTranslateScreen(
+              initialText: arguments is String ? arguments : null,
+            );
           },
         },
         home: AppFlow(authService: authService),
@@ -156,9 +190,9 @@ class _AppFlowState extends State<AppFlow> {
       child: _showSplash
           ? const SplashScreen(key: ValueKey('splash-screen'))
           : AuthGate(
-              key: const ValueKey('auth-gate'),
-              authService: widget.authService,
-            ),
+        key: const ValueKey('auth-gate'),
+        authService: widget.authService,
+      ),
     );
   }
 }
@@ -203,7 +237,8 @@ class FirebaseSetupErrorApp extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Add this student’s google-services.json to android/app, then rebuild the Android app.',
+                      'Add this student’s google-services.json to android/app, '
+                          'then rebuild the Android app.',
                       textAlign: TextAlign.center,
                       style: TextStyle(height: 1.5),
                     ),

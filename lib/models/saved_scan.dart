@@ -40,22 +40,44 @@ class SavedScan {
     required this.isFavorite,
     required this.status,
     required this.source,
+    this.translatedText,
+    this.sourceLanguage,
+    this.targetLanguage,
     this.createdAt,
     this.updatedAt,
   });
 
   final String id;
   final String title;
+
+  /// Original scanned or typed text.
   final String content;
+
   final SavedScanCategory category;
   final int priority;
   final bool isFavorite;
   final SavedScanStatus status;
   final SavedScanSource source;
+
+  /// Translation fields are optional to keep older saved-scan documents valid.
+  final String? translatedText;
+  final String? sourceLanguage;
+  final String? targetLanguage;
+
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
   String get normalizedTitle => normalizeTitle(title);
+
+  bool get hasTranslation =>
+      translatedText?.trim().isNotEmpty == true &&
+      sourceLanguage?.trim().isNotEmpty == true &&
+      targetLanguage?.trim().isNotEmpty == true;
+
+  bool get hasAnyTranslationData =>
+      translatedText != null ||
+      sourceLanguage != null ||
+      targetLanguage != null;
 
   int get wordCount {
     final trimmed = content.trim();
@@ -76,7 +98,14 @@ class SavedScan {
   /// Firestore-ready fields. New records receive server timestamps; the
   /// repository removes `createdAt` from updates to preserve the original.
   Map<String, dynamic> toMap() {
-    return {
+    if (hasAnyTranslationData && !hasTranslation) {
+      throw StateError(
+        'Translation text, source language, and target language '
+        'must all be provided together.',
+      );
+    }
+
+    final data = <String, dynamic>{
       'title': title.trim(),
       'normalizedTitle': normalizedTitle,
       'content': content.trim(),
@@ -89,6 +118,47 @@ class SavedScan {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
+
+    if (hasTranslation) {
+      data
+        ..['translatedText'] = translatedText!.trim()
+        ..['sourceLanguage'] = sourceLanguage!.trim()
+        ..['targetLanguage'] = targetLanguage!.trim();
+    }
+
+    return data;
+  }
+
+  SavedScan copyWith({
+    String? id,
+    String? title,
+    String? content,
+    SavedScanCategory? category,
+    int? priority,
+    bool? isFavorite,
+    SavedScanStatus? status,
+    SavedScanSource? source,
+    String? translatedText,
+    String? sourceLanguage,
+    String? targetLanguage,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return SavedScan(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      content: content ?? this.content,
+      category: category ?? this.category,
+      priority: priority ?? this.priority,
+      isFavorite: isFavorite ?? this.isFavorite,
+      status: status ?? this.status,
+      source: source ?? this.source,
+      translatedText: translatedText ?? this.translatedText,
+      sourceLanguage: sourceLanguage ?? this.sourceLanguage,
+      targetLanguage: targetLanguage ?? this.targetLanguage,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
   }
 
   factory SavedScan.fromMap(String id, Map<String, dynamic> map) {
@@ -115,6 +185,15 @@ class SavedScan {
         map['source'],
         SavedScanSource.typed,
       ),
+      translatedText: map['translatedText'] is String
+          ? map['translatedText'] as String
+          : null,
+      sourceLanguage: map['sourceLanguage'] is String
+          ? map['sourceLanguage'] as String
+          : null,
+      targetLanguage: map['targetLanguage'] is String
+          ? map['targetLanguage'] as String
+          : null,
       createdAt: _dateFrom(map['createdAt']),
       updatedAt: _dateFrom(map['updatedAt']),
     );
